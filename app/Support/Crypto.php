@@ -67,7 +67,9 @@ final class Crypto
         $version = (int) $partes[1];
         $raw = base64_decode($partes[2], true);
 
-        if ($raw === false || strlen($raw) <= self::NONCE_BYTES + self::TAG_BYTES) {
+        // Texto vazio também é um payload válido: sobra só o nonce e a tag.
+        // A anonimização da conta grava o CPF assim, sem conteúdo nenhum.
+        if ($raw === false || strlen($raw) < self::NONCE_BYTES + self::TAG_BYTES) {
             throw new RuntimeException('Dado cifrado em formato inválido.');
         }
 

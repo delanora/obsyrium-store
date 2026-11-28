@@ -567,3 +567,67 @@
     color: var(--color-text-subtle);
     font-size: var(--font-size-xs);
 }
+
+/* LGPD: exportar os dados e encerrar a conta */
+
+.account__danger {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+    padding: var(--space-4);
+    border: 1px solid rgb(224 87 74 / 32%);
+    border-radius: var(--radius-sm);
+    background-color: rgb(224 87 74 / 6%);
+}
+
+.account__danger-title {
+    margin: 0;
+    color: var(--color-danger);
+    font-family: var(--font-display);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    letter-spacing: var(--letter-spacing-caps);
+    text-transform: uppercase;
+}
+
+.account__danger-text {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-base);
+}
+
+.account__danger-summary {
+    display: inline-flex;
+    min-height: var(--target-min);
+    align-items: center;
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.account__danger-summary:hover {
+    color: var(--color-danger);
+}
+
+.account__danger-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    max-width: 34rem;
+    padding-top: var(--space-3);
+}
+
+.account__danger-button {
+    border-color: var(--color-danger);
+    background-color: transparent;
+    color: var(--color-danger);
+}
+
+.account__danger-button:hover {
+    border-color: var(--color-danger);
+    background-color: var(--color-danger);
+    color: #16130f;
+}

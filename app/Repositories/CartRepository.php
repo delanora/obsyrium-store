@@ -38,6 +38,17 @@ final class CartRepository
     }
 
     /**
+     * Apaga o carrinho do cliente com os itens (a FK de cart_items tem
+     * CASCADE). Usado quando a conta é encerrada.
+     */
+    public function purgeForUser(int $userId): void
+    {
+        $consulta = $this->pdo->prepare('DELETE FROM carts WHERE user_id = :user_id');
+        $consulta->bindValue(':user_id', $userId, PDO::PARAM_INT);
+        $consulta->execute();
+    }
+
+    /**
      * Carrinho existente do cliente, sem criar um novo.
      */
     public function cartIdForUser(int $userId): ?int

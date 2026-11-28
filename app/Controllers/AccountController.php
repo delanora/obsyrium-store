@@ -6,9 +6,13 @@ namespace App\Controllers;
 
 use App\Database\Connection;
 use App\Repositories\AddressRepository;
+use App\Repositories\CartRepository;
+use App\Repositories\LoginAttemptRepository;
 use App\Repositories\UserRepository;
 use App\Services\AccountService;
+use App\Services\LoginThrottle;
 use App\Services\OrderService;
+use App\Services\PrivacyService;
 use App\Support\Csrf;
 use App\Support\Session;
 
@@ -92,6 +96,60 @@ final class AccountController
             Session::login((int) $usuario['id']);
             Session::flash('success', 'Senha alterada. Use a nova senha no próximo acesso.');
             $this->redirect('/conta');
+        }
+
+        $this->paginaDados($usuario, $erros);
+    }
+
+    /**
+     * Entrega os dados do cliente em JSON, como download: conta, endereços e
+     * histórico de compras. Sai por POST com CSRF para que um link aberto em
+     * outra aba não consiga puxar o arquivo.
+     */
+    public function exportData(): void
+    {
+        $usuario = $this->usuario();
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $dados = $this->privacy()->export((int) $usuario['id']);
+
+        if ($dados === null) {
+            Session::flash('error', 'Não encontramos sua conta para exportar os dados.');
+            $this->redirect('/conta');
+        }
+
+        http_response_code(200);
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="obsyrium-meus-dados-' . date('Y-m-d') . '.json"');
+        header('Cache-Control: no-store');
+
+        echo json_encode($dados, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    /**
+     * Encerra a conta com anonimização: nome, CPF, telefone, e-mail e senha
+     * somem, os endereços são apagados e o endereço copiado nos pedidos vira
+     * texto genérico. Os pedidos continuam existindo (registro comercial) e
+     * também seguem no painel, ligados a "Cliente removido".
+     */
+    public function deleteAccount(): void
+    {
+        $usuario = $this->usuario();
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $erros = $this->privacy()->delete((int) $usuario['id'], $_POST);
+
+        if ($erros === []) {
+            Session::logout();
+            Session::flash('success', 'Sua conta foi excluída e os dados pessoais foram anonimizados.');
+            $this->redirect('/');
         }
 
         $this->paginaDados($usuario, $erros);
@@ -274,6 +332,20 @@ final class AccountController
         $pdo = Connection::get();
 
         return new AccountService(new UserRepository($pdo), new AddressRepository($pdo));
+    }
+
+    private function privacy(): PrivacyService
+    {
+        $pdo = Connection::get();
+
+        return new PrivacyService(
+            $pdo,
+            new UserRepository($pdo),
+            new AddressRepository($pdo),
+            new CartRepository($pdo),
+            new LoginThrottle(new LoginAttemptRepository($pdo)),
+            new OrderService($pdo)
+        );
     }
 
     private function csrfOk(): bool

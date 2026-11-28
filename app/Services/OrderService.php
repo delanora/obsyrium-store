@@ -199,6 +199,94 @@ final class OrderService
     }
 
     /**
+     * Histórico completo, sem o corte de 50 da tela, para a exportação dos
+     * dados do cliente (LGPD).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function exportForUser(int $userId): array
+    {
+        if ($userId <= 0) {
+            return [];
+        }
+
+        $consulta = $this->pdo->prepare(
+            'SELECT ' . self::ORDER_COLUMNS . '
+               FROM orders o
+              WHERE o.user_id = :user
+              ORDER BY o.created_at DESC, o.id DESC'
+        );
+
+        $consulta->bindValue(':user', $userId, PDO::PARAM_INT);
+        $consulta->execute();
+
+        $linhas = $consulta->fetchAll();
+
+        if ($linhas === []) {
+            return [];
+        }
+
+        $itensPorPedido = $this->itemsForOrders($this->ids($linhas));
+
+        return array_map(
+            fn (array $linha): array => $this->hydrateOrder($linha, $itensPorPedido[(int) $linha['id']] ?? []),
+            $linhas
+        );
+    }
+
+    /**
+     * Pedidos que ainda dependem da conta para acontecer: enquanto houver um
+     * deles, a exclusão do cadastro é recusada.
+     */
+    public function openCountForUser(int $userId): int
+    {
+        if ($userId <= 0) {
+            return 0;
+        }
+
+        $consulta = $this->pdo->prepare(
+            "SELECT COUNT(*)
+               FROM orders
+              WHERE user_id = :user
+                AND status NOT IN ('entregue', 'cancelado')"
+        );
+
+        $consulta->bindValue(':user', $userId, PDO::PARAM_INT);
+        $consulta->execute();
+
+        return (int) $consulta->fetchColumn();
+    }
+
+    /**
+     * Tira do pedido o endereço e o destinatário, mantendo o registro da venda
+     * (itens, valores, situação e a UF da entrega). Roda na transação do
+     * fechamento da conta.
+     */
+    public function anonymizeAddresses(int $userId): void
+    {
+        $consulta = $this->pdo->prepare(
+            "UPDATE orders
+                SET ship_label = 'Endereço removido',
+                    ship_recipient_encrypted = :recipient,
+                    ship_postal_code = '00000000',
+                    ship_street_encrypted = :street,
+                    ship_number_encrypted = :numero,
+                    ship_complement_encrypted = NULL,
+                    ship_district_encrypted = :district,
+                    ship_city_encrypted = :city
+              WHERE user_id = :user"
+        );
+
+        $consulta->bindValue(':recipient', Crypto::encrypt('Cliente removido'));
+        $consulta->bindValue(':street', Crypto::encrypt('Endereço removido'));
+        $consulta->bindValue(':numero', Crypto::encrypt('s/n'));
+        $consulta->bindValue(':district', Crypto::encrypt('-'));
+        $consulta->bindValue(':city', Crypto::encrypt('-'));
+        $consulta->bindValue(':user', $userId, PDO::PARAM_INT);
+        $consulta->execute();
+    }
+
+    /**
      * Um pedido do próprio cliente, para a tela de confirmação. Pedido de outra
      * pessoa responde null, igual a um número que não existe — a tela não conta
      * se o pedido é de outro cliente.
@@ -794,7 +882,9 @@ final class OrderService
                 'size' => (string) $linha['variant_size'],
                 'quantity' => (int) $linha['quantity'],
                 'price' => Price::format((int) $linha['unit_price_cents']),
+                'price_cents' => (int) $linha['unit_price_cents'],
                 'line_total' => Price::format((int) $linha['line_total_cents']),
+                'line_total_cents' => (int) $linha['line_total_cents'],
             ];
         }
 
@@ -833,12 +923,15 @@ final class OrderService
             'next_statuses' => self::nextStatuses($status),
             'pieces' => (int) $linha['pieces'],
             'subtotal' => Price::format((int) $linha['subtotal_cents']),
+            'subtotal_cents' => (int) $linha['subtotal_cents'],
+            'shipping_cents' => (int) $linha['shipping_cents'],
             'shipping' => (int) $linha['shipping_cents'] > 0
                 ? Price::format((int) $linha['shipping_cents'])
                 : ((string) ($linha['shipping_label'] ?? '') !== '' ? 'Grátis' : 'A calcular'),
             'shipping_label' => (string) ($linha['shipping_label'] ?? ''),
             'tracking_code' => (string) ($linha['tracking_code'] ?? ''),
             'total' => Price::format((int) $linha['total_cents']),
+            'total_cents' => (int) $linha['total_cents'],
             'address' => [
                 'label' => (string) $linha['ship_label'],
                 'recipient' => Crypto::decrypt((string) $linha['ship_recipient_encrypted']),

@@ -25,6 +25,7 @@ use App\Support\Csrf;
 $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 $valor = static fn (string $campo, string $padrao = ''): string => $escape((string) ($old[$campo] ?? $padrao));
 $primeiroNome = explode(' ', trim((string) $contaUsuario['name']))[0];
+$erroExclusao = isset($errors['delete_account']) || isset($errors['delete_password']) || isset($errors['confirmation']);
 ?>
 <section class="account">
 	<div class="container account__inner">
@@ -141,6 +142,59 @@ $primeiroNome = explode(' ', trim((string) $contaUsuario['name']))[0];
 							<button class="button" type="submit">Trocar senha</button>
 						</div>
 					</form>
+				</section>
+
+				<section class="account__section account__section--form">
+					<h2 class="account__section-title">Privacidade e seus dados</h2>
+					<p class="account__text">Você pode levar uma cópia dos dados que a loja guarda sobre você e encerrar a conta quando quiser.</p>
+
+					<form class="account__form" method="post" action="/conta/dados">
+						<?= Csrf::field() ?>
+
+						<div class="account__actions">
+							<button class="button button--ghost" type="submit">Baixar meus dados (JSON)</button>
+						</div>
+
+						<p class="field__hint">O arquivo traz seus dados de contato, os endereços salvos e o histórico de compras.</p>
+					</form>
+
+					<div class="account__danger">
+						<h3 class="account__danger-title">Excluir conta</h3>
+						<p class="account__danger-text">Ao excluir, seu nome, CPF, telefone, e-mail e senha são apagados, os endereços salvos são removidos e o endereço copiado em cada pedido vira um texto genérico. Os pedidos continuam como registro da venda, sem os seus dados. Pedidos em andamento precisam ser concluídos ou cancelados antes.</p>
+
+						<?php if (isset($errors['delete_account'])): ?>
+							<p class="field__error"><?= $escape($errors['delete_account']) ?></p>
+						<?php endif; ?>
+
+						<details class="account__danger-details"<?= $erroExclusao ? ' open' : '' ?>>
+							<summary class="account__danger-summary">Quero excluir minha conta</summary>
+
+							<form class="account__danger-form" method="post" action="/conta/excluir" novalidate>
+								<?= Csrf::field() ?>
+
+								<div class="field">
+									<label class="field__label" for="delete-password">Senha atual</label>
+									<input class="field__input" id="delete-password" name="delete_password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+									<?php if (isset($errors['delete_password'])): ?>
+										<p class="field__error"><?= $escape($errors['delete_password']) ?></p>
+									<?php endif; ?>
+								</div>
+
+								<div class="field">
+									<label class="field__label" for="delete-confirmation">Confirmação</label>
+									<input class="field__input" id="delete-confirmation" name="confirmation" type="text" autocomplete="off" maxlength="10" placeholder="Digite EXCLUIR" required>
+									<p class="field__hint">Digite <strong>EXCLUIR</strong> para liberar o botão.</p>
+									<?php if (isset($errors['confirmation'])): ?>
+										<p class="field__error"><?= $escape($errors['confirmation']) ?></p>
+									<?php endif; ?>
+								</div>
+
+								<div class="account__actions">
+									<button class="button account__danger-button" type="submit">Excluir minha conta</button>
+								</div>
+							</form>
+						</details>
+					</div>
 				</section>
 			</div>
 		</div>

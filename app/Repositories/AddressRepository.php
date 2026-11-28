@@ -184,6 +184,18 @@ final class AddressRepository
         }
     }
 
+    /**
+     * Apaga de vez todos os endereços do cliente, inclusive os que estavam com
+     * exclusão lógica. Só é usado no fechamento da conta: o pedido já guarda a
+     * própria cópia do endereço, então não há histórico a preservar aqui.
+     */
+    public function purgeForUser(int $userId): void
+    {
+        $consulta = $this->pdo->prepare('DELETE FROM addresses WHERE user_id = :user');
+        $consulta->bindValue(':user', $userId, PDO::PARAM_INT);
+        $consulta->execute();
+    }
+
     public function makeDefault(int $id, int $userId): bool
     {
         $this->pdo->beginTransaction();

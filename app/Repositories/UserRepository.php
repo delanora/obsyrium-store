@@ -107,6 +107,38 @@ final class UserRepository
         $consulta->execute();
     }
 
+    /**
+     * Anonimiza a conta encerrada sem apagar a linha: o pedido continua
+     * apontando para ela (FK com RESTRICT), mas nome, CPF, telefone e senha
+     * deixam de existir. O e-mail vira um endereço reservado em `.invalid`, e o
+     * índice do CPF recebe um valor aleatório só para caber na chave única.
+     */
+    public function anonymize(int $id, string $anonymousEmail): void
+    {
+        $consulta = $this->pdo->prepare(
+            'UPDATE users
+                SET name = :name,
+                    cpf_encrypted = :cpf,
+                    cpf_index = :cpf_index,
+                    email = :email,
+                    password = :password,
+                    phone_encrypted = NULL,
+                    is_active = 0,
+                    email_verified_at = NULL,
+                    last_login_at = NULL,
+                    deleted_at = NOW()
+              WHERE id = :id AND deleted_at IS NULL'
+        );
+
+        $consulta->bindValue(':name', 'Cliente removido');
+        $consulta->bindValue(':cpf', Crypto::encrypt(''));
+        $consulta->bindValue(':cpf_index', bin2hex(random_bytes(32)));
+        $consulta->bindValue(':email', $anonymousEmail);
+        $consulta->bindValue(':password', password_hash(bin2hex(random_bytes(32)), PASSWORD_ARGON2ID));
+        $consulta->bindValue(':id', $id, PDO::PARAM_INT);
+        $consulta->execute();
+    }
+
     public function touchLastLogin(int $id): void
     {
         $consulta = $this->pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id');
@@ -130,7 +162,7 @@ final class UserRepository
     private function find(string $condicao, int|string $valor): ?array
     {
         $consulta = $this->pdo->prepare(
-            'SELECT id, name, cpf_encrypted, email, password, phone_encrypted, is_active, deleted_at
+            'SELECT id, name, cpf_encrypted, email, password, phone_encrypted, is_active, deleted_at, created_at
                FROM users
               WHERE ' . $condicao . '
               LIMIT 1'
@@ -154,6 +186,7 @@ final class UserRepository
             'password' => (string) $linha['password'],
             'is_active' => (int) $linha['is_active'] === 1,
             'deleted_at' => $linha['deleted_at'],
+            'created_at' => (string) $linha['created_at'],
         ];
     }
 }
