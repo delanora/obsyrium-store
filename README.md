@@ -849,8 +849,8 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura inicial (21 testes, 102 asserções)**:
-  - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada.
+- **Cobertura atual (22 testes, 175 asserções)**:
+  - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Estoque**: ajuste com movimento (quantidade, saldo, motivo e responsável), saldo igual sem linha, saldo abaixo do reservado, números negativos e acima do máximo, saldo defasado, paginação do histórico e tipo de movimento inválido.
   - **Autenticação**: cadastro válido com sessão aberta, validações de CPF/senha/termos, mensagem igual para e-mail desconhecido e senha errada, bloqueio depois de cinco falhas, conta inativa, login de administração e sessões de cliente e admin separadas.
 - **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`).
