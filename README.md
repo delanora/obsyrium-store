@@ -322,7 +322,7 @@ Regras mínimas:
 Antes de concluir uma alteração:
 
 1. Executar verificações de sintaxe PHP nos arquivos modificados.
-2. Executar os testes automatizados disponíveis.
+2. Executar os testes automatizados com `composer test`.
 3. Validar os fluxos afetados manualmente.
 4. Verificar logs e erros de console do navegador.
 5. Confirmar que nenhuma credencial ou arquivo local foi incluído no commit.
@@ -838,3 +838,20 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Leitura**: `/admin/estoque/movimentacoes` (atalho **Histórico** no topo de Estoque) lista do mais novo para o mais antigo, 20 por página, com data, produto/tamanho, tipo, quantidade com sinal, saldo depois, motivo, responsável (`actor_name` quando é a loja) e link para o pedido. `StockMovementRepository::page()` faz a consulta e a paginação; a página fora do intervalo cai na última.
 - **Testes da gravação**: 18 checagens num banco descartável criado só para o teste (todas as migrations aplicadas), cobrindo venda, cancelamento do cliente, cancelamento pela loja e ajuste manual — quantidade, saldo depois, motivo e responsável —, além de saldo igual sem linha e tipo inválido recusado. O banco de teste foi apagado ao final.
 - **Testes da tela**: 19 checagens no mesmo tipo de banco descartável, com 25 movimentos: paginação (20 + 5), intervalo exibido, página fora do intervalo, ordem do mais novo para o mais antigo, os três tipos, sinais das quantidades, motivo, responsável, data, links dos pedidos e estado da página 1. A view foi renderizada diretamente; a rota sem sessão responde 303 para `/admin/login`.
+
+## 41. Testes automatizados
+
+- **Onde ficam**: `tests/`, com PHPUnit 11 (`phpunit.xml` e `composer.json`). `composer test` roda `vendor/bin/phpunit`. O bootstrap (`tests/bootstrap.php`) apaga as tabelas do banco de teste e aplica todas as migrations; o `Tests\Support\TestCase` limpa os dados antes de cada caso. `Tests\Support\Fixtures` cria cliente, administrador, produto com estoque, endereço e item de carrinho.
+- **Banco descartável**: o mesmo usuário do `.env`, mas num banco separado — padrão `obsyrium_store_test`, trocável por `TEST_DB_DATABASE`. O nome precisa terminar em `_test` e ser diferente de `DB_DATABASE`; se não for, a suíte para antes de qualquer escrita. Criar uma vez:
+
+  ```sql
+  CREATE DATABASE obsyrium_store_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+  GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
+  ```
+
+- **Cobertura inicial (21 testes, 102 asserções)**:
+  - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada.
+  - **Estoque**: ajuste com movimento (quantidade, saldo, motivo e responsável), saldo igual sem linha, saldo abaixo do reservado, números negativos e acima do máximo, saldo defasado, paginação do histórico e tipo de movimento inválido.
+  - **Autenticação**: cadastro válido com sessão aberta, validações de CPF/senha/termos, mensagem igual para e-mail desconhecido e senha errada, bloqueio depois de cinco falhas, conta inativa, login de administração e sessões de cliente e admin separadas.
+- **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`).
+- **Limite**: os testes são manuais; não há CI nem execução automática antes do push.
