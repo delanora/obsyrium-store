@@ -330,7 +330,7 @@ final class AdminController
 
     public function saveStock(): void
     {
-        $this->admin();
+        $admin = $this->admin();
 
         if (!$this->csrfOk()) {
             return;
@@ -339,6 +339,7 @@ final class AdminController
         $variacaoId = (int) ($_POST['variant_id'] ?? 0);
         $esperado = (int) ($_POST['atual'] ?? 0);
         $saldo = trim((string) ($_POST['quantity'] ?? ''));
+        $motivo = trim((string) ($_POST['reason'] ?? ''));
 
         if (preg_match('/^\d{1,5}$/', $saldo) !== 1) {
             Session::flash('error', sprintf(
@@ -348,7 +349,13 @@ final class AdminController
             $this->redirect($this->stockUrl($_POST));
         }
 
-        $erro = (new StockService(Connection::get()))->update($variacaoId, (int) $saldo, $esperado);
+        $erro = (new StockService(Connection::get()))->update(
+            $variacaoId,
+            (int) $saldo,
+            $esperado,
+            $motivo,
+            (string) ($admin['name'] ?? '')
+        );
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Saldo atualizado.');
 
@@ -1428,7 +1435,7 @@ final class AdminController
      */
     public function saveProductStock(array $params): void
     {
-        $this->admin();
+        $admin = $this->admin();
 
         if (!$this->csrfOk()) {
             return;
@@ -1438,6 +1445,7 @@ final class AdminController
         $variacaoId = (int) ($_POST['variant_id'] ?? 0);
         $esperado = (int) ($_POST['atual'] ?? 0);
         $saldo = trim((string) ($_POST['quantity'] ?? ''));
+        $motivo = trim((string) ($_POST['reason'] ?? ''));
 
         if (!$this->products()->hasVariant($id, $variacaoId)) {
             Session::flash('error', 'Tamanho não encontrado para este produto.');
@@ -1454,7 +1462,13 @@ final class AdminController
             $this->redirect($this->productUrl($id, $_POST));
         }
 
-        $erro = (new StockService(Connection::get()))->update($variacaoId, (int) $saldo, $esperado);
+        $erro = (new StockService(Connection::get()))->update(
+            $variacaoId,
+            (int) $saldo,
+            $esperado,
+            $motivo,
+            (string) ($admin['name'] ?? '')
+        );
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Saldo atualizado.');
 

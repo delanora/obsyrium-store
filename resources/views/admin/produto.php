@@ -520,6 +520,10 @@ $raizMarcada = static function (int $raiz) use ($marcadas, $subs): bool {
 									<label class="admin-visually-hidden" for="<?= $escape($campoSaldo) ?>">Saldo do tamanho <?= $escape((string) $variacao['size']) ?></label>
 									<input class="stock-form__input" id="<?= $escape($campoSaldo) ?>" name="quantity" type="number" min="0" max="<?= StockService::MAX_QUANTITY ?>" step="1" inputmode="numeric" value="<?= (int) $variacao['quantity'] ?>" required>
 
+									<?php $campoMotivo = 'motivo-tamanho-' . (int) $variacao['id']; ?>
+									<label class="admin-visually-hidden" for="<?= $escape($campoMotivo) ?>">Motivo do ajuste do tamanho <?= $escape((string) $variacao['size']) ?></label>
+									<input class="stock-form__reason" id="<?= $escape($campoMotivo) ?>" name="reason" type="text" maxlength="120" placeholder="Motivo" autocomplete="off">
+
 									<button class="stock-form__save" type="submit">Salvar</button>
 								</form>
 							</td>

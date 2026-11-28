@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Repositories\AddressRepository;
+use App\Repositories\StockMovementRepository;
 use App\Support\Crypto;
 use App\Support\Price;
 use DateTimeImmutable;
@@ -155,7 +156,7 @@ final class OrderService
 
             [$orderId, $numero] = $this->insertOrder($userId, $endereco, $subtotal, $pecas, $opcao);
             $this->insertItems($orderId, $itens);
-            $this->debitStock($itens);
+            $this->debitStock($itens, $orderId, $numero);
             $this->clearCart($userId);
 
             $this->pdo->commit();
@@ -632,7 +633,12 @@ final class OrderService
             $atualizar->execute();
 
             if ($status === 'cancelado') {
-                $this->returnStock((int) $pedido['id']);
+                $this->returnStock(
+                    (int) $pedido['id'],
+                    'loja',
+                    $actorName,
+                    sprintf('Pedido cancelado: %s', (string) $motivo)
+                );
             }
 
             $this->recordEvent((int) $pedido['id'], $atual, $status, 'loja', $actorName, $motivo);
@@ -765,7 +771,12 @@ final class OrderService
             $this->pdo->prepare("UPDATE orders SET status = 'cancelado' WHERE id = :id")
                 ->execute([':id' => (int) $pedido['id']]);
 
-            $this->returnStock((int) $pedido['id']);
+            $this->returnStock(
+                (int) $pedido['id'],
+                'cliente',
+                '',
+                sprintf('Pedido cancelado: %s', (string) $motivo)
+            );
 
             $this->recordEvent((int) $pedido['id'], 'aguardando_pagamento', 'cancelado', 'cliente', '', $motivo);
 
@@ -1101,9 +1112,12 @@ final class OrderService
      * do próprio UPDATE: se a linha mudasse entre a leitura e a gravação, nada
      * é debitado e a transação cai.
      *
+     * Cada baixa vira uma linha em `stock_movements`, gravada na mesma
+     * transação: o histórico não pode divergir do saldo.
+     *
      * @param list<array<string, mixed>> $itens
      */
-    private function debitStock(array $itens): void
+    private function debitStock(array $itens, int $orderId, string $numero): void
     {
         $consulta = $this->pdo->prepare(
             'UPDATE stock
@@ -1112,35 +1126,82 @@ final class OrderService
                 AND quantity - reserved >= :conferencia'
         );
 
+        $saldo = $this->pdo->prepare('SELECT quantity FROM stock WHERE variant_id = :variant LIMIT 1');
+        $movimentos = new StockMovementRepository($this->pdo);
+
         foreach ($itens as $item) {
             $quantidade = (int) $item['quantity'];
+            $variantId = (int) $item['variant_id'];
 
             $consulta->bindValue(':quantidade', $quantidade, PDO::PARAM_INT);
-            $consulta->bindValue(':variant', (int) $item['variant_id'], PDO::PARAM_INT);
+            $consulta->bindValue(':variant', $variantId, PDO::PARAM_INT);
             $consulta->bindValue(':conferencia', $quantidade, PDO::PARAM_INT);
             $consulta->execute();
 
             if ($consulta->rowCount() !== 1) {
                 throw new RuntimeException('O estoque mudou durante o fechamento do pedido.');
             }
+
+            $saldo->bindValue(':variant', $variantId, PDO::PARAM_INT);
+            $saldo->execute();
+
+            $movimentos->record(
+                $variantId,
+                StockMovementRepository::SALE,
+                -$quantidade,
+                (int) $saldo->fetchColumn(),
+                $orderId,
+                sprintf('Pedido %s', $numero),
+                'cliente'
+            );
         }
     }
 
     /**
      * Devolve ao estoque as peças de um pedido cancelado. Skipped quando a
-     * variação não existe mais: aí não há saldo para somar.
+     * variação não existe mais: aí não há saldo para somar. Cada devolução vira
+     * uma linha de `cancelamento`, com quem cancelou e por quê.
      */
-    private function returnStock(int $orderId): void
+    private function returnStock(int $orderId, string $actor, string $actorName, string $reason): void
     {
         $consulta = $this->pdo->prepare(
-            'UPDATE stock s
-               INNER JOIN order_items oi ON oi.variant_id = s.variant_id
-                SET s.quantity = s.quantity + oi.quantity
+            'SELECT oi.variant_id, oi.quantity
+               FROM order_items oi
+               INNER JOIN stock s ON s.variant_id = oi.variant_id
               WHERE oi.order_id = :order'
         );
 
         $consulta->bindValue(':order', $orderId, PDO::PARAM_INT);
         $consulta->execute();
+
+        $somar = $this->pdo->prepare(
+            'UPDATE stock SET quantity = quantity + :quantidade WHERE variant_id = :variant'
+        );
+        $saldo = $this->pdo->prepare('SELECT quantity FROM stock WHERE variant_id = :variant LIMIT 1');
+        $movimentos = new StockMovementRepository($this->pdo);
+
+        foreach ($consulta->fetchAll() as $item) {
+            $quantidade = (int) $item['quantity'];
+            $variantId = (int) $item['variant_id'];
+
+            $somar->bindValue(':quantidade', $quantidade, PDO::PARAM_INT);
+            $somar->bindValue(':variant', $variantId, PDO::PARAM_INT);
+            $somar->execute();
+
+            $saldo->bindValue(':variant', $variantId, PDO::PARAM_INT);
+            $saldo->execute();
+
+            $movimentos->record(
+                $variantId,
+                StockMovementRepository::CANCELLATION,
+                $quantidade,
+                (int) $saldo->fetchColumn(),
+                $orderId,
+                $reason,
+                $actor,
+                $actorName
+            );
+        }
     }
 
     private function clearCart(int $userId): void

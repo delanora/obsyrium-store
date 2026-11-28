@@ -169,6 +169,10 @@ $voltar = ['aba' => $aba, 'ordem' => $ordem, 'direcao' => $direcao, 'pagina' => 
 								<label class="admin-visually-hidden" for="<?= $escape($campoId) ?>">Saldo de <?= $escape((string) $linha['product']) ?> tamanho <?= $escape((string) $linha['size']) ?></label>
 								<input class="stock-form__input" id="<?= $escape($campoId) ?>" name="quantity" type="number" min="0" max="<?= StockService::MAX_QUANTITY ?>" step="1" inputmode="numeric" value="<?= (int) $linha['quantity'] ?>" required>
 
+								<?php $campoMotivo = 'motivo-' . (int) $linha['variant_id']; ?>
+								<label class="admin-visually-hidden" for="<?= $escape($campoMotivo) ?>">Motivo do ajuste de <?= $escape((string) $linha['product']) ?> tamanho <?= $escape((string) $linha['size']) ?></label>
+								<input class="stock-form__reason" id="<?= $escape($campoMotivo) ?>" name="reason" type="text" maxlength="120" placeholder="Motivo" autocomplete="off">
+
 								<button class="stock-form__save" type="submit">Salvar</button>
 							</form>
 						</td>

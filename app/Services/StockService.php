@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Repositories\StockMovementRepository;
 use App\Support\Price;
 use PDO;
 use Throwable;
@@ -169,11 +170,13 @@ final class StockService
     /**
      * Grava o saldo novo de uma variação.
      *
-     * @param int $esperado saldo que estava na tela quando o formulário abriu
+     * @param int    $esperado  saldo que estava na tela quando o formulário abriu
+     * @param string $reason    motivo digitado no painel; vazio vira "Ajuste manual"
+     * @param string $actorName administrador responsável pelo ajuste
      *
      * @return string|null mensagem de erro, ou null quando gravou
      */
-    public function update(int $variantId, int $quantity, int $esperado): ?string
+    public function update(int $variantId, int $quantity, int $esperado, string $reason = '', string $actorName = ''): ?string
     {
         if ($variantId <= 0) {
             return 'Variação não encontrada.';
@@ -246,6 +249,19 @@ final class StockService
             $atualizar->bindValue(':quantity', $quantity, PDO::PARAM_INT);
             $atualizar->bindValue(':nova', $quantity, PDO::PARAM_INT);
             $atualizar->execute();
+
+            $delta = $quantity - (int) $variacao['quantity'];
+
+            (new StockMovementRepository($this->pdo))->record(
+                $variantId,
+                StockMovementRepository::ADJUSTMENT,
+                $delta,
+                $quantity,
+                null,
+                $reason !== '' ? $reason : 'Ajuste manual',
+                'loja',
+                $actorName
+            );
 
             $this->pdo->commit();
 
