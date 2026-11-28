@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Repositories\AddressRepository;
 use App\Repositories\UserRepository;
 use App\Support\Crypto;
+use PDOException;
 
 /**
  * Regras da área do cliente: perfil (nome e telefone) e endereços.
@@ -17,6 +18,8 @@ use App\Support\Crypto;
  */
 final class AccountService
 {
+    private const MIN_PASSWORD = 8;
+
     /**
      * @var list<string>
      */
@@ -91,6 +94,106 @@ final class AccountService
         }
 
         $this->users->updateProfile($userId, $nome, $telefone !== '' ? $telefone : null);
+
+        return [];
+    }
+
+    /**
+     * Troca o e-mail de acesso depois de confirmar a senha atual. A mensagem
+     * de e-mail já cadastrado é a mesma do cadastro, mas aqui só aparece para
+     * quem está autenticado e digitou a senha certa.
+     *
+     * @param array<string, mixed> $entrada
+     *
+     * @return array<string, string> erros por campo; vazio quando gravou
+     */
+    public function changeEmail(int $userId, array $entrada): array
+    {
+        $usuario = $this->users->findById($userId);
+
+        if ($usuario === null) {
+            return ['email' => 'Conta não encontrada.'];
+        }
+
+        $email = mb_strtolower(trim((string) ($entrada['email'] ?? '')));
+        $senha = (string) ($entrada['email_password'] ?? '');
+        $erros = [];
+
+        if ($email === '') {
+            $erros['email'] = 'Informe o novo e-mail.';
+        } elseif ($this->tamanho($email) > 190 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            $erros['email'] = 'Informe um e-mail válido.';
+        } elseif ($email === mb_strtolower((string) $usuario['email'])) {
+            $erros['email'] = 'Este já é o seu e-mail de acesso.';
+        } elseif ($this->users->emailExists($email)) {
+            $erros['email'] = 'Este e-mail já está cadastrado.';
+        }
+
+        if ($senha === '') {
+            $erros['email_password'] = 'Confirme sua senha atual.';
+        } elseif (!password_verify($senha, (string) $usuario['password'])) {
+            $erros['email_password'] = 'Senha atual incorreta.';
+        }
+
+        if ($erros !== []) {
+            return $erros;
+        }
+
+        try {
+            $this->users->updateEmail($userId, $email);
+        } catch (PDOException $e) {
+            if ($e->getCode() === '23000') {
+                return ['email' => 'Este e-mail já está cadastrado.'];
+            }
+
+            throw $e;
+        }
+
+        return [];
+    }
+
+    /**
+     * Troca a senha com a atual como confirmação. A nova senha passa pelo
+     * mesmo mínimo do cadastro e não pode ser igual à que já está valendo.
+     *
+     * @param array<string, mixed> $entrada
+     *
+     * @return array<string, string> erros por campo; vazio quando gravou
+     */
+    public function changePassword(int $userId, array $entrada): array
+    {
+        $usuario = $this->users->findById($userId);
+
+        if ($usuario === null) {
+            return ['current_password' => 'Conta não encontrada.'];
+        }
+
+        $atual = (string) ($entrada['current_password'] ?? '');
+        $nova = (string) ($entrada['password'] ?? '');
+        $confirmacao = (string) ($entrada['password_confirmation'] ?? '');
+        $erros = [];
+
+        if ($atual === '') {
+            $erros['current_password'] = 'Confirme sua senha atual.';
+        } elseif (!password_verify($atual, (string) $usuario['password'])) {
+            $erros['current_password'] = 'Senha atual incorreta.';
+        }
+
+        if ($this->tamanho($nova) < self::MIN_PASSWORD) {
+            $erros['password'] = 'A nova senha precisa ter ao menos 8 caracteres.';
+        } elseif ($atual !== '' && hash_equals($atual, $nova)) {
+            $erros['password'] = 'Escolha uma senha diferente da atual.';
+        }
+
+        if ($nova !== $confirmacao) {
+            $erros['password_confirmation'] = 'As senhas não conferem.';
+        }
+
+        if ($erros !== []) {
+            return $erros;
+        }
+
+        $this->users->updatePasswordHash($userId, password_hash($nova, PASSWORD_ARGON2ID));
 
         return [];
     }

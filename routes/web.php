@@ -54,6 +54,8 @@ return static function (Router $router): void {
 
     $router->get('/conta', [AccountController::class, 'show']);
     $router->post('/conta', [AccountController::class, 'saveProfile']);
+    $router->post('/conta/email', [AccountController::class, 'saveEmail']);
+    $router->post('/conta/senha', [AccountController::class, 'savePassword']);
 
     $router->get('/conta/enderecos', [AccountController::class, 'addresses']);
     $router->post('/conta/enderecos/salvar', [AccountController::class, 'saveAddress']);

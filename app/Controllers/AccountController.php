@@ -52,6 +52,51 @@ final class AccountController
         $this->paginaDados($usuario, $erros, $_POST);
     }
 
+    /**
+     * O e-mail é o login do cliente: a troca pede a senha atual, que o
+     * serviço confere contra o hash guardado.
+     */
+    public function saveEmail(): void
+    {
+        $usuario = $this->usuario();
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $erros = $this->service()->changeEmail((int) $usuario['id'], $_POST);
+
+        if ($erros === []) {
+            Session::flash('success', 'E-mail atualizado. Use o novo endereço para entrar da próxima vez.');
+            $this->redirect('/conta');
+        }
+
+        $this->paginaDados($usuario, $erros, ['email' => (string) ($_POST['email'] ?? '')]);
+    }
+
+    /**
+     * Depois de trocar a senha, a sessão ganha um identificador novo e um
+     * token CSRF novo — mesma troca feita no login.
+     */
+    public function savePassword(): void
+    {
+        $usuario = $this->usuario();
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $erros = $this->service()->changePassword((int) $usuario['id'], $_POST);
+
+        if ($erros === []) {
+            Session::login((int) $usuario['id']);
+            Session::flash('success', 'Senha alterada. Use a nova senha no próximo acesso.');
+            $this->redirect('/conta');
+        }
+
+        $this->paginaDados($usuario, $erros);
+    }
+
     public function addresses(): void
     {
         $this->paginaEnderecos();

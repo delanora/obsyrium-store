@@ -7,9 +7,12 @@ use App\Support\Csrf;
 /*
  * Aba "Meus dados" do perfil do cliente.
  *
- * Nome e telefone são editáveis; e-mail e CPF aparecem só para conferência —
- * o CPF chega mascarado do controller e o e-mail é o login, que não muda por
- * aqui.
+ * Três blocos independentes, cada um com o próprio formulário e token CSRF:
+ * nome/telefone, e-mail de acesso e senha. Toda troca de e-mail ou senha pede
+ * a senha atual, conferida no AccountService. O CPF continua só de leitura e
+ * chega mascarado do controller.
+ *
+ * Os campos de senha nunca voltam preenchidos, nem quando a validação falha.
  *
  * @var array<string, mixed> $contaUsuario
  * @var string $contaAba
@@ -28,50 +31,117 @@ $primeiroNome = explode(' ', trim((string) $contaUsuario['name']))[0];
 		<header class="account__header">
 			<p class="account__eyebrow">Minha conta</p>
 			<h1 class="account__title">Meus dados</h1>
-			<p class="account__text">Olá, <?= $escape($primeiroNome) ?>. Confira seus dados de contato e mantenha o telefone atualizado.</p>
+			<p class="account__text">Olá, <?= $escape($primeiroNome) ?>. Confira seus dados de contato e mantenha o e-mail de acesso e a senha atualizados.</p>
 		</header>
 
 		<div class="account__layout">
 			<?php require __DIR__ . '/../partials/account-nav.php'; ?>
 
 			<div class="account__panel">
-				<form class="account__form" method="post" action="/conta" novalidate>
-					<?= Csrf::field() ?>
+				<section class="account__section">
+					<h2 class="account__section-title">Dados de contato</h2>
 
-					<div class="field">
-						<label class="field__label" for="name">Nome completo</label>
-						<input class="field__input" id="name" name="name" type="text" autocomplete="name" required value="<?= $valor('name', (string) $contaUsuario['name']) ?>">
-						<?php if (isset($errors['name'])): ?>
-							<p class="field__error"><?= $escape($errors['name']) ?></p>
-						<?php endif; ?>
-					</div>
+					<form class="account__form" method="post" action="/conta" novalidate>
+						<?= Csrf::field() ?>
 
-					<div class="field">
-						<label class="field__label" for="phone">Telefone</label>
-						<input class="field__input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" placeholder="(11) 91234-5678" data-phone-mask value="<?= $valor('phone', $contaTelefone) ?>">
-						<p class="field__hint">Com DDD. Serve para avisos sobre a entrega e fica cifrado no banco.</p>
-						<?php if (isset($errors['phone'])): ?>
-							<p class="field__error"><?= $escape($errors['phone']) ?></p>
-						<?php endif; ?>
-					</div>
+						<div class="field">
+							<label class="field__label" for="name">Nome completo</label>
+							<input class="field__input" id="name" name="name" type="text" autocomplete="name" required value="<?= $valor('name', (string) $contaUsuario['name']) ?>">
+							<?php if (isset($errors['name'])): ?>
+								<p class="field__error"><?= $escape($errors['name']) ?></p>
+							<?php endif; ?>
+						</div>
+
+						<div class="field">
+							<label class="field__label" for="phone">Telefone</label>
+							<input class="field__input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" placeholder="(11) 91234-5678" data-phone-mask value="<?= $valor('phone', $contaTelefone) ?>">
+							<p class="field__hint">Com DDD. Serve para avisos sobre a entrega e fica cifrado no banco.</p>
+							<?php if (isset($errors['phone'])): ?>
+								<p class="field__error"><?= $escape($errors['phone']) ?></p>
+							<?php endif; ?>
+						</div>
+
+						<div class="account__actions">
+							<button class="button" type="submit">Salvar alterações</button>
+							<a class="button button--ghost" href="/conta/enderecos">Meus endereços</a>
+						</div>
+					</form>
+				</section>
+
+				<section class="account__section account__section--form">
+					<h2 class="account__section-title">E-mail de acesso</h2>
+					<p class="account__text">É o e-mail que você usa para entrar na loja. Ao trocar, confirme com a sua senha atual.</p>
+
+					<form class="account__form" method="post" action="/conta/email" novalidate>
+						<?= Csrf::field() ?>
+
+						<div class="field">
+							<label class="field__label" for="account-email">Novo e-mail</label>
+							<input class="field__input" id="account-email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="190" placeholder="voce@exemplo.com" required value="<?= $valor('email', (string) $contaUsuario['email']) ?>">
+							<p class="field__hint">E-mail em uso hoje: <strong><?= $escape((string) $contaUsuario['email']) ?></strong></p>
+							<?php if (isset($errors['email'])): ?>
+								<p class="field__error"><?= $escape($errors['email']) ?></p>
+							<?php endif; ?>
+						</div>
+
+						<div class="field">
+							<label class="field__label" for="account-email-password">Senha atual</label>
+							<input class="field__input" id="account-email-password" name="email_password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+							<?php if (isset($errors['email_password'])): ?>
+								<p class="field__error"><?= $escape($errors['email_password']) ?></p>
+							<?php endif; ?>
+						</div>
+
+						<div class="account__actions">
+							<button class="button" type="submit">Trocar e-mail</button>
+						</div>
+					</form>
 
 					<div class="account__info">
-						<p class="account__info-item">
-							<span class="account__info-label">E-mail de acesso</span>
-							<strong class="account__info-value"><?= $escape((string) $contaUsuario['email']) ?></strong>
-						</p>
 						<p class="account__info-item">
 							<span class="account__info-label">CPF</span>
 							<strong class="account__info-value"><?= $escape($contaCpf) ?></strong>
 						</p>
-						<p class="account__info-note">O e-mail é o seu login e não muda por aqui.</p>
+						<p class="account__info-note">O CPF não muda pelo site. Precisa de correção? Fale com o atendimento.</p>
 					</div>
+				</section>
 
-					<div class="account__actions">
-						<button class="button" type="submit">Salvar alterações</button>
-						<a class="button button--ghost" href="/conta/enderecos">Meus endereços</a>
-					</div>
-				</form>
+				<section class="account__section account__section--form">
+					<h2 class="account__section-title">Senha</h2>
+					<p class="account__text">Use pelo menos 8 caracteres. A nova senha precisa ser diferente da atual.</p>
+
+					<form class="account__form" method="post" action="/conta/senha" novalidate>
+						<?= Csrf::field() ?>
+
+						<div class="field">
+							<label class="field__label" for="current-password">Senha atual</label>
+							<input class="field__input" id="current-password" name="current_password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+							<?php if (isset($errors['current_password'])): ?>
+								<p class="field__error"><?= $escape($errors['current_password']) ?></p>
+							<?php endif; ?>
+						</div>
+
+						<div class="field">
+							<label class="field__label" for="new-password">Nova senha</label>
+							<input class="field__input" id="new-password" name="password" type="password" autocomplete="new-password" placeholder="Sua nova senha" minlength="8" required>
+							<?php if (isset($errors['password'])): ?>
+								<p class="field__error"><?= $escape($errors['password']) ?></p>
+							<?php endif; ?>
+						</div>
+
+						<div class="field">
+							<label class="field__label" for="new-password-confirmation">Repita a nova senha</label>
+							<input class="field__input" id="new-password-confirmation" name="password_confirmation" type="password" autocomplete="new-password" placeholder="Repita a nova senha" minlength="8" required>
+							<?php if (isset($errors['password_confirmation'])): ?>
+								<p class="field__error"><?= $escape($errors['password_confirmation']) ?></p>
+							<?php endif; ?>
+						</div>
+
+						<div class="account__actions">
+							<button class="button" type="submit">Trocar senha</button>
+						</div>
+					</form>
+				</section>
 			</div>
 		</div>
 	</div>

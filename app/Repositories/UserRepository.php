@@ -94,6 +94,19 @@ final class UserRepository
         $consulta->execute();
     }
 
+    /**
+     * O e-mail é o login do cliente e muda pelo perfil, sempre depois de
+     * confirmar a senha atual. A unicidade fica a cargo do índice da tabela;
+     * o serviço traduz a violação em mensagem.
+     */
+    public function updateEmail(int $id, string $email): void
+    {
+        $consulta = $this->pdo->prepare('UPDATE users SET email = :email WHERE id = :id');
+        $consulta->bindValue(':email', $email);
+        $consulta->bindValue(':id', $id, PDO::PARAM_INT);
+        $consulta->execute();
+    }
+
     public function touchLastLogin(int $id): void
     {
         $consulta = $this->pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id');
