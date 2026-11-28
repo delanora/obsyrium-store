@@ -92,6 +92,31 @@ final class PasswordResetTest extends TestCase
         $this->assertFalse(password_verify('OutraSenha123', (string) $this->pdo->query('SELECT password FROM users WHERE id = ' . $id)->fetchColumn()));
     }
 
+    public function testSecondRequestWithinAMinuteKeepsTheSameToken(): void
+    {
+        Fixtures::user($this->pdo);
+
+        $servico = $this->servico();
+
+        $servico->request('cliente@obsyrium.test');
+
+        $primeiroHash = (string) $this->pdo->query('SELECT token_hash FROM password_resets')->fetchColumn();
+
+        $servico->request('cliente@obsyrium.test');
+
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM password_resets')->fetchColumn());
+        $this->assertSame($primeiroHash, (string) $this->pdo->query('SELECT token_hash FROM password_resets')->fetchColumn());
+        $this->assertSame(1, substr_count((string) file_get_contents($this->caixa), '=== fim da mensagem ==='));
+
+        $this->pdo->exec('UPDATE password_resets SET created_at = DATE_SUB(NOW(), INTERVAL 2 MINUTE)');
+
+        $servico->request('cliente@obsyrium.test');
+
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM password_resets')->fetchColumn());
+        $this->assertNotSame($primeiroHash, (string) $this->pdo->query('SELECT token_hash FROM password_resets')->fetchColumn());
+        $this->assertSame(2, substr_count((string) file_get_contents($this->caixa), '=== fim da mensagem ==='));
+    }
+
     public function testExpiredTokenIsRejectedAndKeepsThePassword(): void
     {
         $id = Fixtures::user($this->pdo);

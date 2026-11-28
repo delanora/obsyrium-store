@@ -150,6 +150,62 @@ final class OrderTest extends TestCase
         $this->assertSame(8, $this->saldo());
     }
 
+    public function testTrackingCodeIsValidatedAndSaved(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+
+        $pedido = $this->pedidos->place($usuario, $endereco);
+        $numero = (string) $pedido['number'];
+
+        $this->assertSame(
+            'Código de rastreio: use letras, números, ponto, hífen ou espaço.',
+            $this->pedidos->saveTracking($numero, 'AB@123')
+        );
+        $this->assertSame(
+            'Código de rastreio: até 60 caracteres.',
+            $this->pedidos->saveTracking($numero, str_repeat('A', 61))
+        );
+        $this->assertSame('Pedido não encontrado.', $this->pedidos->saveTracking('OBS-999999', 'AB123'));
+        $this->assertNull($this->pedidos->saveTracking($numero, ' AB123456789BR '));
+
+        $this->assertSame(
+            'AB123456789BR',
+            (string) $this->pdo->query('SELECT tracking_code FROM orders WHERE number = ' . $this->pdo->quote($numero))->fetchColumn()
+        );
+    }
+
+    public function testOrdersAreScopedToTheirCustomer(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $outro = Fixtures::user($this->pdo, 'outro@obsyrium.test', true, '11144477735', 'Outro Cliente');
+
+        $pedido = $this->pedidos->place($usuario, $endereco);
+        $numero = (string) $pedido['number'];
+
+        $this->assertCount(1, $this->pedidos->ordersForUser($usuario));
+        $this->assertSame([], $this->pedidos->ordersForUser($outro));
+        $this->assertNotNull($this->pedidos->orderForUser($usuario, $numero));
+        $this->assertNull($this->pedidos->orderForUser($outro, $numero));
+        $this->assertSame([], $this->pedidos->exportForUser($outro));
+    }
+
+    public function testOpenStatusesDropClosedOrders(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+
+        $pedido = $this->pedidos->place($usuario, $endereco);
+        $numero = (string) $pedido['number'];
+
+        $this->assertSame(['aguardando_pagamento' => 1], $this->pedidos->openStatusesForUser($usuario));
+
+        $this->assertNull($this->pedidos->changeStatus($numero, 'pago'));
+        $this->assertSame(['pago' => 1], $this->pedidos->openStatusesForUser($usuario));
+
+        $this->pdo->exec("UPDATE orders SET status = 'entregue'");
+
+        $this->assertSame([], $this->pedidos->openStatusesForUser($usuario));
+    }
+
     /**
      * @return array{0: int, 1: int, 2: int}
      */
