@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use Config\Env;
 use Config\Mail as MailConfig;
 use PHPMailer\PHPMailer\PHPMailer;
 use RuntimeException;
@@ -99,10 +100,15 @@ final class MailService
      */
     public function sendPasswordReset(string $to, string $name, string $link, int $validityMinutes): void
     {
+        // O emblema e o rodapé do e-mail apontam para o domínio oficial da
+        // loja, o mesmo `APP_URL` que monta o link de redefinição.
+        $baseUrl = rtrim((string) Env::get('APP_URL', ''), '/');
+
         $html = $this->render('password-reset', [
             'nome' => $name,
             'link' => $link,
             'validade' => $validityMinutes,
+            'baseUrl' => $baseUrl,
         ]);
 
         $texto = sprintf(
