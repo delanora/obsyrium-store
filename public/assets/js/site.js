@@ -1186,6 +1186,27 @@
         });
     }
 
+    // Envio duplo nos formulários de entrar/cadastrar: a primeira requisição já
+    // está a caminho e o login rotaciona o token CSRF, então um segundo POST com
+    // o token antigo terminava na página 403 mesmo com a conta já criada.
+    var formularioEmEnvio = null;
+
+    document.addEventListener('submit', function (evento) {
+        var formulario = evento.target;
+
+        if (!formulario.classList || !formulario.classList.contains('auth__form')) {
+            return;
+        }
+
+        if (formularioEmEnvio === formulario) {
+            evento.preventDefault();
+
+            return;
+        }
+
+        formularioEmEnvio = formulario;
+    }, true);
+
     // Marca para o script inline que o comportamento carregou.
     window.__obsyriumReady = true;
 })();
