@@ -25,6 +25,16 @@ if ($teste === false || $teste === '') {
     $teste = 'obsyrium_store_test';
 }
 
+$producao = (string) Env::get('DB_DATABASE', '');
+
+if (!str_ends_with($teste, '_test') || $teste === $producao) {
+    fwrite(STDERR, sprintf(
+        "http-router: banco de testes inválido (%s). Use um banco terminado em _test e diferente de DB_DATABASE.\n",
+        $teste
+    ));
+    exit(1);
+}
+
 $propriedade = new ReflectionProperty(Env::class, 'values');
 $propriedade->setAccessible(true);
 

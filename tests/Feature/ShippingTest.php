@@ -1,0 +1,163 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Services\ShippingService;
+use Tests\Support\TestCase;
+
+final class ShippingTest extends TestCase
+{
+    private ShippingService $frete;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->frete = new ShippingService($this->pdo);
+    }
+
+    public function testStateTableGivesPriceAndDeadline(): void
+    {
+        $this->taxa('SP', 2500, 3, 7);
+
+        $opcoes = $this->frete->optionsFor('SP', 10000);
+
+        $this->assertCount(1, $opcoes);
+
+        $entrega = $opcoes[0];
+
+        $this->assertSame('entrega', $entrega['key']);
+        $this->assertSame('Entrega · SP', $entrega['label']);
+        $this->assertSame(2500, $entrega['price_cents']);
+        $this->assertSame('R$ 25,00', $entrega['price_label']);
+        $this->assertSame('3 a 7 dias úteis', $entrega['days']);
+    }
+
+    public function testStateWithoutRateIsFreeWithDeadlineToAgree(): void
+    {
+        $opcoes = $this->frete->optionsFor('AC', 5000);
+
+        $this->assertCount(1, $opcoes);
+        $this->assertSame(0, $opcoes[0]['price_cents']);
+        $this->assertSame('Grátis', $opcoes[0]['price_label']);
+        $this->assertSame('Prazo a combinar', $opcoes[0]['days']);
+    }
+
+    public function testFreeShippingStartsAtConfiguredAmount(): void
+    {
+        $this->taxa('SP', 2500, 2, 4);
+        $this->configuracao('shipping_free_from_cents', '15000');
+
+        $abaixo = $this->frete->optionsFor('SP', 14999);
+
+        $this->assertSame(2500, $abaixo[0]['price_cents']);
+
+        $atingiu = $this->frete->optionsFor('SP', 15000);
+
+        $this->assertSame(0, $atingiu[0]['price_cents']);
+        $this->assertSame('Grátis', $atingiu[0]['price_label']);
+        $this->assertSame('Frete grátis a partir de R$ 150,00.', $atingiu[0]['note']);
+    }
+
+    public function testCepUsesTheStateAndFallsBackToTheInformedOne(): void
+    {
+        $this->taxa('SP', 1800, 1, 3);
+        $this->taxa('RJ', 2600, 2, 6);
+
+        $porCep = $this->frete->optionsForCep('01001-000', 10000);
+
+        $this->assertSame('Entrega · SP', $porCep[0]['label']);
+        $this->assertSame(1800, $porCep[0]['price_cents']);
+
+        $porEstado = $this->frete->optionsForCep('00000000', 10000, [], 'RJ');
+
+        $this->assertSame('Entrega · RJ', $porEstado[0]['label']);
+        $this->assertSame(2600, $porEstado[0]['price_cents']);
+
+        $this->assertSame([], $this->frete->optionsForCep('00000000', 10000, [], 'XX'));
+    }
+
+    public function testPickupComesAsASecondOptionWhenEnabled(): void
+    {
+        $this->taxa('SP', 2000, 3, 5);
+        $this->configuracao('shipping_pickup_enabled', '1');
+        $this->configuracao('shipping_pickup_text', 'Retirada na loja, combinada pelo WhatsApp.');
+
+        $opcoes = $this->frete->optionsFor('SP', 10000);
+
+        $this->assertCount(2, $opcoes);
+        $this->assertSame('retirada', $opcoes[1]['key']);
+        $this->assertSame('Retirada na loja', $opcoes[1]['label']);
+        $this->assertSame(0, $opcoes[1]['price_cents']);
+        $this->assertSame('Combinada com a loja', $opcoes[1]['days']);
+        $this->assertSame('Retirada na loja, combinada pelo WhatsApp.', $opcoes[1]['note']);
+    }
+
+    public function testMelhorEnvioWithoutConnectionFallsBackToTheStateTable(): void
+    {
+        $this->taxa('SP', 1900, 2, 5);
+        $this->configuracao('shipping_mode', 'melhorenvio');
+        $this->configuracao('shipping_origin_postal_code', '88343722');
+
+        $opcoes = $this->frete->optionsForCep('01001000', 12000);
+
+        $this->assertCount(1, $opcoes);
+        $this->assertSame('entrega', $opcoes[0]['key']);
+        $this->assertSame(1900, $opcoes[0]['price_cents']);
+    }
+
+    public function testOptionForCepOnlyReturnsAnExistingKey(): void
+    {
+        $this->taxa('SP', 2200, 1, 2);
+
+        $entrega = $this->frete->optionForCep('01001000', 'entrega', 10000);
+
+        $this->assertNotNull($entrega);
+        $this->assertSame(2200, $entrega['price_cents']);
+        $this->assertNull($this->frete->optionForCep('01001000', 'retirada', 10000));
+        $this->assertNull($this->frete->optionForCep('01001000', 'inexistente', 10000));
+    }
+
+    public function testWeightUsesItemsOrTheMinimumPackage(): void
+    {
+        $this->assertSame(500, $this->frete->weightForItems([
+            ['weight_grams' => 250, 'quantity' => 2],
+        ]));
+
+        $this->assertSame(300, $this->frete->weightForItems([]));
+        $this->assertSame(300, $this->frete->weightForItems([
+            ['weight_grams' => 0, 'quantity' => 3],
+        ]));
+    }
+
+    private function taxa(string $estado, int $preco, int $minimo, int $maximo): void
+    {
+        $consulta = $this->pdo->prepare(
+            'INSERT INTO shipping_rates (state, price_cents, min_days, max_days)
+             VALUES (:estado, :preco, :minimo, :maximo)
+             ON DUPLICATE KEY UPDATE price_cents = :preco2, min_days = :minimo2, max_days = :maximo2'
+        );
+
+        $consulta->execute([
+            ':estado' => $estado,
+            ':preco' => $preco,
+            ':minimo' => $minimo,
+            ':maximo' => $maximo,
+            ':preco2' => $preco,
+            ':minimo2' => $minimo,
+            ':maximo2' => $maximo,
+        ]);
+    }
+
+    private function configuracao(string $nome, string $valor): void
+    {
+        $consulta = $this->pdo->prepare(
+            'INSERT INTO settings (name, value) VALUES (:nome, :valor)
+             ON DUPLICATE KEY UPDATE value = :novo'
+        );
+
+        $consulta->execute([':nome' => $nome, ':valor' => $valor, ':novo' => $valor]);
+    }
+}
