@@ -440,6 +440,14 @@
     margin: 0;
 }
 
+/* "Limpar" é secundário, mas fica do lado do "Filtrar": mesma altura e
+   mesmo tamanho de rótulo, senão os dois parecem desalinhados. */
+.admin-orders__actions .admin-link-button {
+    min-height: 3rem;
+    padding: 0 var(--space-4);
+    font-size: var(--font-size-sm);
+}
+
 @media (min-width: 56rem) {
     .admin-orders__filters {
         grid-template-columns: minmax(0, 2fr) repeat(2, minmax(9rem, 1fr)) auto;
