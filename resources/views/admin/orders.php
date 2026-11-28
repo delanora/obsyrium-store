@@ -41,6 +41,11 @@ $link = static function (array $extra) use ($filtros): string {
 $linkStatus = static fn (string $chave): string => $link(['status' => $chave]);
 $linkPagina = static fn (int $numero): string => $link(['pagina' => $numero === 1 ? null : $numero]);
 
+// O CSV leva os mesmos filtros, mas sem paginação: baixa o que a busca achou.
+$linkExportacao = '/admin/pedidos/exportar' . ($comFiltro
+	? '?' . http_build_query(array_filter($filtros, static fn (string $valor): bool => $valor !== ''))
+	: '');
+
 // Números da paginação: até 7 páginas aparecem todas; acima disso entra
 // primeira, atual, última e vizinhas, com reticências no lugar do resto.
 $paginasVisiveis = [];
@@ -98,6 +103,7 @@ if ((int) $adminPedidos['paginas'] <= 7) {
 		<?php if ($comFiltro): ?>
 			<a class="admin-link-button" href="/admin/pedidos">Limpar</a>
 		<?php endif; ?>
+		<a class="admin-link-button" href="<?= $escape($linkExportacao) ?>">Exportar CSV</a>
 	</p>
 </form>
 

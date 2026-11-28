@@ -364,40 +364,10 @@ final class OrderService
         string $to = '',
         int $page = 1
     ): array {
-        $filtro = isset(self::STATUS_LABELS[$status]) ? $status : '';
-        $busca = mb_substr(trim($search), 0, 80);
-        $de = self::dateFilter($from);
-        $ate = self::dateFilter($to);
+        $filtros = $this->adminOrderFilters($status, $search, $from, $to);
+        $origem = $filtros['origem'];
+        $parametros = $filtros['parametros'];
         $pagina = max(1, $page);
-
-        $condicoes = [];
-        $parametros = [];
-
-        if ($filtro !== '') {
-            $condicoes[] = 'o.status = :status';
-            $parametros[':status'] = $filtro;
-        }
-
-        if ($busca !== '') {
-            $termo = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $busca) . '%';
-            $condicoes[] = '(o.number LIKE :buscaNumero OR u.name LIKE :buscaNome OR u.email LIKE :buscaEmail)';
-            $parametros[':buscaNumero'] = $termo;
-            $parametros[':buscaNome'] = $termo;
-            $parametros[':buscaEmail'] = $termo;
-        }
-
-        if ($de !== '') {
-            $condicoes[] = 'o.created_at >= :de';
-            $parametros[':de'] = $de . ' 00:00:00';
-        }
-
-        if ($ate !== '') {
-            $condicoes[] = 'o.created_at <= :ate';
-            $parametros[':ate'] = $ate . ' 23:59:59';
-        }
-
-        $where = $condicoes === [] ? '' : ' WHERE ' . implode(' AND ', $condicoes);
-        $origem = ' FROM orders o INNER JOIN users u ON u.id = o.user_id' . $where;
 
         $contagem = $this->pdo->prepare('SELECT COUNT(*)' . $origem);
         $contagem->execute($parametros);
@@ -437,6 +407,100 @@ final class OrderService
             'porPagina' => self::ADMIN_PER_PAGE,
             'inicio' => $total === 0 ? 0 : $offset + 1,
             'fim' => min($offset + self::ADMIN_PER_PAGE, $total),
+            'status' => $filtros['status'],
+            'busca' => $filtros['busca'],
+            'de' => $filtros['de'],
+            'ate' => $filtros['ate'],
+        ];
+    }
+
+    /**
+     * Todas as linhas que casam com os filtros da lista, sem paginar: é o que o
+     * CSV do painel baixa. Mesmas regras de `adminOrders()`, só sem LIMIT.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function adminOrdersForExport(
+        string $status = '',
+        string $search = '',
+        string $from = '',
+        string $to = ''
+    ): array {
+        $filtros = $this->adminOrderFilters($status, $search, $from, $to);
+
+        $consulta = $this->pdo->prepare(
+            'SELECT ' . self::ORDER_COLUMNS . ',
+                    u.name AS customer_name,
+                    u.email AS customer_email' . $filtros['origem'] . '
+              ORDER BY o.created_at DESC, o.id DESC'
+        );
+        $consulta->execute($filtros['parametros']);
+
+        $linhas = $consulta->fetchAll();
+
+        if ($linhas === []) {
+            return [];
+        }
+
+        $itensPorPedido = $this->itemsForOrders($this->ids($linhas));
+
+        return array_map(
+            fn (array $linha): array => $this->hydrateOrder($linha, $itensPorPedido[(int) $linha['id']] ?? []),
+            $linhas
+        );
+    }
+
+    /**
+     * Normaliza situação, busca e período e monta o WHERE usado pela listagem e
+     * pelo CSV, para as duas nunca divergirem.
+     *
+     * @return array{
+     *     origem: string,
+     *     parametros: array<string, string>,
+     *     status: string,
+     *     busca: string,
+     *     de: string,
+     *     ate: string
+     * }
+     */
+    private function adminOrderFilters(string $status, string $search, string $from, string $to): array
+    {
+        $filtro = isset(self::STATUS_LABELS[$status]) ? $status : '';
+        $busca = mb_substr(trim($search), 0, 80);
+        $de = self::dateFilter($from);
+        $ate = self::dateFilter($to);
+
+        $condicoes = [];
+        $parametros = [];
+
+        if ($filtro !== '') {
+            $condicoes[] = 'o.status = :status';
+            $parametros[':status'] = $filtro;
+        }
+
+        if ($busca !== '') {
+            $termo = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $busca) . '%';
+            $condicoes[] = '(o.number LIKE :buscaNumero OR u.name LIKE :buscaNome OR u.email LIKE :buscaEmail)';
+            $parametros[':buscaNumero'] = $termo;
+            $parametros[':buscaNome'] = $termo;
+            $parametros[':buscaEmail'] = $termo;
+        }
+
+        if ($de !== '') {
+            $condicoes[] = 'o.created_at >= :de';
+            $parametros[':de'] = $de . ' 00:00:00';
+        }
+
+        if ($ate !== '') {
+            $condicoes[] = 'o.created_at <= :ate';
+            $parametros[':ate'] = $ate . ' 23:59:59';
+        }
+
+        $where = $condicoes === [] ? '' : ' WHERE ' . implode(' AND ', $condicoes);
+
+        return [
+            'origem' => ' FROM orders o INNER JOIN users u ON u.id = o.user_id' . $where,
+            'parametros' => $parametros,
             'status' => $filtro,
             'busca' => $busca,
             'de' => $de,

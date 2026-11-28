@@ -101,6 +101,84 @@ final class AdminController
     }
 
     /**
+     * Baixa em CSV os pedidos que a lista está mostrando, com os mesmos filtros
+     * de situação, busca e período. É um GET porque só lê dados; a sessão de
+     * administrador é conferida em `admin()` e o `no-store` evita que o arquivo
+     * fique no cache do navegador.
+     *
+     * O arquivo sai com BOM e separado por ponto e vírgula, que é o que o Excel
+     * em português espera para reconhecer colunas e decimais. Campos de texto
+     * que começam com fórmula recebem apóstrofo, para a planilha não executar
+     * nada que tenha vindo de nome de cliente ou de código de rastreio.
+     */
+    public function exportOrders(): void
+    {
+        $this->admin();
+
+        $pedidos = (new OrderService(Connection::get()))->adminOrdersForExport(
+            isset($_GET['status']) ? (string) $_GET['status'] : '',
+            isset($_GET['q']) ? (string) $_GET['q'] : '',
+            isset($_GET['de']) ? (string) $_GET['de'] : '',
+            isset($_GET['ate']) ? (string) $_GET['ate'] : ''
+        );
+
+        http_response_code(200);
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="obsyrium-pedidos-' . date('Y-m-d') . '.csv"');
+        header('Cache-Control: no-store');
+
+        $saida = fopen('php://output', 'w');
+
+        if ($saida === false) {
+            return;
+        }
+
+        // Sem o BOM o Excel abre os acentos errados.
+        fwrite($saida, "\xEF\xBB\xBF");
+
+        fputcsv($saida, [
+            'Pedido', 'Data', 'Situação', 'Cliente', 'E-mail', 'Peças',
+            'Subtotal', 'Frete', 'Total', 'Entrega', 'Rastreio', 'Cidade', 'UF',
+        ], ';', '"', '');
+
+        foreach ($pedidos as $pedido) {
+            fputcsv($saida, [
+                self::csvText((string) $pedido['number']),
+                date('d/m/Y H:i', strtotime((string) $pedido['created_at'])),
+                self::csvText((string) $pedido['status_label']),
+                self::csvText((string) ($pedido['customer']['name'] ?? 'Cliente removido')),
+                self::csvText((string) ($pedido['customer']['email'] ?? '')),
+                (int) $pedido['pieces'],
+                self::csvMoney((int) $pedido['subtotal_cents']),
+                self::csvMoney((int) $pedido['shipping_cents']),
+                self::csvMoney((int) $pedido['total_cents']),
+                self::csvText((string) $pedido['shipping_label']),
+                self::csvText((string) $pedido['tracking_code']),
+                self::csvText((string) $pedido['address']['city']),
+                self::csvText((string) $pedido['address']['state']),
+            ], ';', '"', '');
+        }
+
+        fclose($saida);
+        exit;
+    }
+
+    /**
+     * Texto de célula do CSV: apóstrofo na frente quando o primeiro caractere
+     * faria o Excel tratar o conteúdo como fórmula.
+     */
+    private static function csvText(string $value): string
+    {
+        return preg_match('/^[=+\-@\t\r]/', $value) === 1 ? "'" . $value : $value;
+    }
+
+    /** Valor em reais com vírgula decimal e sem separador de milhar. */
+    private static function csvMoney(int $cents): string
+    {
+        return number_format($cents / 100, 2, ',', '');
+    }
+
+    /**
      * @param array<string, string> $params
      */
     public function order(array $params): void
