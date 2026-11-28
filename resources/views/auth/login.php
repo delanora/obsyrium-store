@@ -39,6 +39,7 @@ $valor = static fn (string $campo): string => $escape((string) ($old[$campo] ?? 
 				<div class="field">
 					<label class="field__label" for="password">Senha</label>
 					<input class="field__input" id="password" name="password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+					<p class="field__hint"><a href="/esqueci-a-senha">Esqueci minha senha</a></p>
 				</div>
 
 				<button class="button auth__submit" type="submit">Entrar</button>

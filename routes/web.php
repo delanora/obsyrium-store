@@ -10,6 +10,7 @@ use App\Controllers\CatalogController;
 use App\Controllers\CheckoutController;
 use App\Controllers\HomeController;
 use App\Controllers\PageController;
+use App\Controllers\PasswordResetController;
 use App\Controllers\ProductController;
 use App\Controllers\SitemapController;
 use App\Routing\Router;
@@ -73,6 +74,11 @@ return static function (Router $router): void {
     $router->get('/login', [AuthController::class, 'showLogin']);
     $router->post('/login', [AuthController::class, 'login']);
     $router->post('/logout', [AuthController::class, 'logout']);
+
+    $router->get('/esqueci-a-senha', [PasswordResetController::class, 'showRequest']);
+    $router->post('/esqueci-a-senha', [PasswordResetController::class, 'request']);
+    $router->get('/redefinir-senha/{token}', [PasswordResetController::class, 'showReset']);
+    $router->post('/redefinir-senha', [PasswordResetController::class, 'reset']);
 
     $router->get('/admin', [AdminController::class, 'dashboard']);
     $router->get('/admin/login', [AdminController::class, 'showLogin']);

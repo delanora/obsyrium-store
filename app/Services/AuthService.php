@@ -8,6 +8,7 @@ use App\Repositories\UserRepository;
 use App\Support\Auth;
 use App\Support\Cpf;
 use App\Support\Crypto;
+use App\Support\Password;
 use App\Support\Session;
 use PDOException;
 
@@ -18,7 +19,6 @@ use PDOException;
  */
 final class AuthService
 {
-    private const MIN_PASSWORD = 8;
     private const MAX_NAME = 120;
 
     public function __construct(
@@ -40,7 +40,7 @@ final class AuthService
         $senha = (string) ($entrada['password'] ?? '');
         $confirmacao = (string) ($entrada['password_confirmation'] ?? '');
 
-        $erros = [];
+        $erros = Password::errors($senha, $confirmacao);
 
         if (mb_strlen($nome) < 3) {
             $erros['name'] = 'Informe seu nome completo.';
@@ -58,14 +58,6 @@ final class AuthService
 
         if (mb_strlen($email) > 190 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             $erros['email'] = 'Informe um e-mail válido.';
-        }
-
-        if (mb_strlen($senha) < self::MIN_PASSWORD) {
-            $erros['password'] = 'A senha precisa ter ao menos 8 caracteres.';
-        }
-
-        if ($senha !== $confirmacao) {
-            $erros['password_confirmation'] = 'As senhas não conferem.';
         }
 
         if (($entrada['terms'] ?? '') === '') {

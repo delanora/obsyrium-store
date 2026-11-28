@@ -771,3 +771,22 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Painel**: o formulário de situação no detalhe do pedido tem o campo **Motivo** (obrigatório ao cancelar, opcional nas demais mudanças) e um painel **Histórico** com data, transição ("Pago → Cancelado"), autor ("Cliente" ou "Loja · Felipe") e o motivo entre aspas. `OrderService::historyForOrder()` devolve o histórico em ordem cronológica, com os rótulos prontos, e `adminOrder()` entrega junto do pedido.
 - **Banco antigo**: pedidos fechados antes da tabela continuam sem eventos; o painel mostra a data do pedido no topo da lista e o histórico começa na primeira mudança registrada.
 - **Testes**: motivo curto e motivo acima de 200 recusados sem gravar evento, cancelamento do cliente e da loja gravando autor e motivo, segundo clique sem duplicar histórico, estoque devolvido junto do evento e as duas telas renderizando o campo e o histórico.
+## 36. Recuperação de senha por e-mail
+
+| Rota | Método | Ação |
+|---|---|---|
+| `/esqueci-a-senha` | GET | Formulário com o e-mail da conta |
+| `/esqueci-a-senha` | POST | Gera o link e envia (resposta sempre igual) |
+| `/redefinir-senha/{token}` | GET | Formulário de senha nova, se o link valer |
+| `/redefinir-senha` | POST | Grava a senha nova e gasta o link |
+
+- **Configuração no `.env`**: `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION` (`tls`, `ssl` ou `none`), `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` e `PASSWORD_RESET_TTL_MINUTES`. Nenhuma conta, host ou senha aparece no código: `Config\Mail::smtp()` lê o arquivo e `MailService` monta a conexão. `MAIL_FROM_ADDRESS` vazio cai no próprio usuário do SMTP, e `MAIL_FROM_NAME` vazio vira "Obsyrium Store".
+- **Senha de app do Gmail**: a conta `contato@example.com` precisa de verificação em duas etapas e de uma **senha de app** de 16 caracteres (Conta Google → Segurança → Senhas de app). Ela vai em `MAIL_PASSWORD`, sem espaços. Com o campo vazio, o app não tenta enviar: registra `[mail] SMTP sem configuração completa` em `storage/logs/app.log` e a tela continua respondendo a mesma mensagem.
+- **Envio**: `App\Services\MailService` usa PHPMailer em SMTP com STARTTLS na 587 (ou SSL na 465), UTF-8 e corpo em HTML + texto. A conta de envio é sempre a autenticada, que é o que o Gmail exige. Falha de envio vira `RuntimeException` com mensagem genérica; o detalhe do servidor fica no log.
+- **E-mail**: `resources/views/emails/password-reset.php` desenha o cartão escuro com o botão dourado, o link em texto e o aviso de validade. O assunto é "Redefinir sua senha — Obsyrium Store".
+- **Tokens**: `password_resets` (migration `2026_11_29_000030_create_password_resets.php`) guarda `token_hash` (SHA-256 do token de 32 bytes), `expires_at`, `used_at` e `created_at`. O token do e-mail nunca é gravado como veio, vale uma vez, por 60 minutos (`PASSWORD_RESET_TTL_MINUTES`, mínimo 5) e um pedido novo apaga os anteriores do mesmo cliente.
+- **Relógio**: validade e intervalo de pedido são calculados pelo MySQL (`TIMESTAMPADD` e `TIMESTAMPDIFF` contra `NOW()`), porque o fuso do PHP e o do banco não são necessariamente o mesmo.
+- **Sem revelar cadastro**: `PasswordResetService::request()` só age quando encontra conta ativa e não excluída, e só manda um link a cada 60 segundos por conta. A tela responde sempre "Se este e-mail estiver cadastrado…", com conta, sem conta ou com o SMTP fora do ar.
+- **Redefinição**: `PasswordResetService::reset()` confere o token no banco, aplica a mesma régua de senha do cadastro (`App\Support\Password`, 8+ caracteres e confirmação igual), grava o hash Argon2id via `UserRepository::updatePasswordHash()` (que também atualiza `password_changed_at`), marca o token como usado e apaga os demais. Depois manda para `/login` com a mensagem de sucesso; entrar com a senha nova já funciona.
+- **Telas**: `auth/forgot-password.php` e `auth/reset-password.php` seguem o card de login, com `noindex`. O login ganhou o link "Esqueci minha senha" embaixo do campo de senha.
+- **Testes desta entrega**: SMTP falso local aceitando AUTH LOGIN e recebendo o e-mail (remetente, destinatário, assunto, link e HTML), token único e com prazo, pedido repetido sem trocar o token, senha curta e confirmação diferente recusadas, senha nova gravada e login funcionando, link usado duas vezes e link vencido recusados, e-mail sem conta e conta desativada sem token, e SMTP sem senha sem deixar link pendurado. No Gmail, o teste sem credenciais confirmou `STARTTLS 220` e `AUTH LOGIN PLAIN` anunciados na 587.
