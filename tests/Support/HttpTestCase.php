@@ -78,6 +78,24 @@ abstract class HttpTestCase extends TestCase
                 $fronteira = '----obsyrium' . bin2hex(random_bytes(12));
 
                 foreach ($campos as $nome => $valor) {
+                    // O formulário do produto manda listas (`categories[]`,
+                    // `sizes[]`) e mapa de subcategorias no mesmo POST das fotos.
+                    if (is_array($valor)) {
+                        $lista = array_is_list($valor);
+
+                        foreach ($valor as $chave => $item) {
+                            $campo = $lista
+                                ? rtrim($nome, '[]') . '[]'
+                                : $nome . '[' . $chave . ']';
+
+                            $conteudo .= '--' . $fronteira . "\r\n";
+                            $conteudo .= 'Content-Disposition: form-data; name="' . $campo . "\"\r\n\r\n";
+                            $conteudo .= (string) $item . "\r\n";
+                        }
+
+                        continue;
+                    }
+
                     $conteudo .= '--' . $fronteira . "\r\n";
                     $conteudo .= 'Content-Disposition: form-data; name="' . $nome . "\"\r\n\r\n";
                     $conteudo .= $valor . "\r\n";

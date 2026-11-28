@@ -536,7 +536,7 @@ final class AdminController
             return;
         }
 
-        Session::flash('success', sprintf('Categoria \"%s\" salva.', (string) ($resultado['values']['name'] ?? '')));
+        Session::flash('success', sprintf('Categoria "%s" salva.', (string) ($resultado['values']['name'] ?? '')));
 
         $this->redirect($this->categoryUrl($id));
     }
@@ -880,7 +880,7 @@ final class AdminController
             return;
         }
 
-        Session::flash('success', sprintf('Página \"%s\" salva.', (string) ($resultado['values']['title'] ?? '')));
+        Session::flash('success', sprintf('Página "%s" salva.', (string) ($resultado['values']['title'] ?? '')));
 
         $this->redirect($this->pageUrl($id));
     }

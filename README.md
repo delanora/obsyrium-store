@@ -8,9 +8,9 @@ Este repositório contém o código-fonte da aplicação, scripts de banco de da
 
 ### 1.1 Estado atual (28/11/2026)
 
-A loja está funcional de ponta a ponta: vitrine com hero gerenciável, catálogo com filtros e busca, página de produto, páginas institucionais, cadastro/login/redefinição de senha, área do cliente com endereços e LGPD, carrinho, checkout, pedidos com estoque e histórico, painel administrativo completo, frete pelo Melhor Envio com a tabela por estado como plano B e avisos por e-mail. A suíte automatizada tem 216 testes e 1.884 asserções (seção 41).
+A loja está funcional de ponta a ponta: vitrine com hero gerenciável, catálogo com filtros e busca, página de produto, páginas institucionais, cadastro/login/redefinição de senha, área do cliente com endereços e LGPD, carrinho, checkout, pedidos com estoque e histórico, painel administrativo completo, frete pelo Melhor Envio com a tabela por estado como plano B e avisos por e-mail. A suíte automatizada tem 230 testes e 2.241 asserções (seção 41).
 
-O que falta está no roadmap de desenvolvimento, mantido fora do repositório: pagamento (Fase 6), domínio próprio para o e-mail da marca (Fase 6), endurecimento e retenção de dados (Fase 8) e a cobertura do CRUD de produtos e categorias do painel.
+O que falta está no roadmap de desenvolvimento, mantido fora do repositório: pagamento (Fase 6), domínio próprio para o e-mail da marca (Fase 6) e endurecimento e retenção de dados (Fase 8).
 
 ## 2. Stack tecnológica
 
@@ -857,7 +857,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (216 testes, 1.884 asserções)**:
+- **Cobertura atual (230 testes, 2.241 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
   - **Conta**: perfil com telefone normalizado e telefone apagado, recusa de nome/telefone inválidos, troca de e-mail com senha atual e unicidade, troca de senha com senha atual e recusa de repetir a antiga, primeiro endereço principal, posse do endereço em edição/remoção, troca do principal e promoção de outro ao remover o principal. Pela HTTP, `/conta`, `/conta/compras` e `/conta/enderecos` sem sessão caem em `/login`; exclusão e exportação sem CSRF ou com token errado respondem 403 sem alterar conta, endereço ou carrinho; exportação com CSRF entrega o JSON sem o hash da senha.
@@ -888,6 +888,8 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Router**: rota fixa, um e dois parâmetros, consulta na URL ignorada, barra final e método em qualquer caixa; rota inexistente e método errado não despacham; a primeira rota vence; parâmetro não atravessa barra; handler sem classe/método e chave não fechada recusados com exceção.
 - **SEO**: canônico absoluto a partir do `APP_URL` e relativo sem ele; descrição sem tags, com espaços colapsados, queda para o padrão e corte em 160 caracteres contando acento; dados estruturados do produto com preço, moeda, disponibilidade e imagens canônicas; áreas privadas fora do índice.
 - **AfterResponse**: em processo separado, a tarefa roda depois do corpo (o `corpo` sai antes e o arquivo é gravado depois) e uma tarefa que lança exceção não muda a resposta nem o código de saída, deixando o registro no log.
+- **CRUD de produtos (HTTP)**: cadastro com nome, endereço, cor, material, peso, preços, subcategoria, tamanhos, saldo por tamanho e foto no mesmo POST — preço em centavos, SKU `SLUG-TAMANHO`, vínculo de categoria, arquivo no disco e aviso de modelo criado; validações de nome, endereço, cor, material, peso, preço, saldo e categoria devolvendo o formulário sem gravar; endereço de outro produto recusado; foto falsa mantém o modelo e avisa; edição trocando campos, tirando da loja e movendo a categoria; subcategoria como raiz e filha de outra mãe recusadas; rotas exigindo sessão e CSRF.
+- **CRUD de categorias (HTTP)**: raiz e subcategoria com slug automático e posição; nome curto, slug repetido, subcategoria sem mãe e neta recusados; edição renomeando (muda o slug), escondendo da loja e recusando categoria dentro dela mesma ou que tem filhas; subir/descer entre irmãs; exclusão só de categoria vazia, com bloqueio por subcategoria e por produto; sessão e CSRF exigidos.
 - **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`).
 - **Antes do push**: o hook versionado `.githooks/pre-push` roda `php -l` em todo PHP versionado e depois `composer test` contra `obsyrium_store_test`; qualquer falha aborta o push. Ative uma vez por clone com `git config core.hooksPath .githooks` (já ativo no servidor). O hook exige `vendor/bin/phpunit` instalado (`composer install`, sem `--no-dev`). Em produção operada como root, ele define `COMPOSER_ALLOW_SUPERUSER=1` só para o Composer. Para testar sem enviar nada: `git hook run pre-push`.
 - **Limite**: não há CI; a verificação automática acontece no push local e depende do hook estar ativado no clone.
