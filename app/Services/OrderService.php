@@ -235,26 +235,36 @@ final class OrderService
     }
 
     /**
-     * Pedidos que ainda dependem da conta para acontecer: enquanto houver um
-     * deles, a exclusão do cadastro é recusada.
+     * Pedidos que ainda dependem da conta para acontecer, agrupados por
+     * situação: enquanto houver um deles, a exclusão do cadastro é recusada, e
+     * o texto da recusa muda conforme o que o cliente consegue fazer sozinho.
+     *
+     * @return array<string, int>
      */
-    public function openCountForUser(int $userId): int
+    public function openStatusesForUser(int $userId): array
     {
         if ($userId <= 0) {
-            return 0;
+            return [];
         }
 
         $consulta = $this->pdo->prepare(
-            "SELECT COUNT(*)
+            "SELECT status, COUNT(*) AS total
                FROM orders
               WHERE user_id = :user
-                AND status NOT IN ('entregue', 'cancelado')"
+                AND status NOT IN ('entregue', 'cancelado')
+              GROUP BY status"
         );
 
         $consulta->bindValue(':user', $userId, PDO::PARAM_INT);
         $consulta->execute();
 
-        return (int) $consulta->fetchColumn();
+        $porSituacao = [];
+
+        foreach ($consulta->fetchAll() as $linha) {
+            $porSituacao[(string) $linha['status']] = (int) $linha['total'];
+        }
+
+        return $porSituacao;
     }
 
     /**

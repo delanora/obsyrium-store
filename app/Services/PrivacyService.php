@@ -117,13 +117,10 @@ final class PrivacyService
             return $erros;
         }
 
-        $abertos = $this->orders->openCountForUser($userId);
+        $abertos = $this->orders->openStatusesForUser($userId);
 
-        if ($abertos > 0) {
-            return ['delete_account' => $abertos === 1
-                ? 'Você tem um pedido em andamento. Conclua ou cancele esse pedido antes de excluir a conta.'
-                : sprintf('Você tem %d pedidos em andamento. Conclua ou cancele esses pedidos antes de excluir a conta.', $abertos)
-            ];
+        if ($abertos !== []) {
+            return ['delete_account' => $this->openOrdersMessage($abertos)];
         }
 
         $this->pdo->beginTransaction();
@@ -145,6 +142,43 @@ final class PrivacyService
 
             throw $erro;
         }
+    }
+
+    /**
+     * Explica o que está segurando a exclusão. Só o pedido aguardando pagamento
+     * pode ser cancelado pelo próprio cliente; pago e enviado só saem depois da
+     * entrega ou com a loja, então a mensagem não manda cancelar o que a pessoa
+     * não consegue cancelar.
+     *
+     * @param array<string, int> $porSituacao
+     */
+    private function openOrdersMessage(array $porSituacao): string
+    {
+        $aguardando = (int) ($porSituacao['aguardando_pagamento'] ?? 0);
+        $andamento = (int) ($porSituacao['pago'] ?? 0) + (int) ($porSituacao['enviado'] ?? 0);
+        $outros = array_sum($porSituacao) - $aguardando - $andamento;
+
+        $frases = ['Não é possível excluir a conta com pedido em andamento.'];
+
+        if ($aguardando > 0) {
+            $frases[] = $aguardando === 1
+                ? 'O pedido aguardando pagamento pode ser cancelado na aba Compras.'
+                : sprintf('Os %d pedidos aguardando pagamento podem ser cancelados na aba Compras.', $aguardando);
+        }
+
+        if ($andamento > 0) {
+            $frases[] = $andamento === 1
+                ? 'O pedido já pago ou enviado segue para a entrega e não pode ser cancelado pelo site: espere chegar ou fale com o atendimento.'
+                : sprintf('Os %d pedidos já pagos ou enviados seguem para a entrega e não podem ser cancelados pelo site: espere chegar ou fale com o atendimento.', $andamento);
+        }
+
+        if ($outros > 0) {
+            $frases[] = $outros === 1
+                ? 'Há mais um pedido em andamento na sua conta.'
+                : sprintf('Há mais %d pedidos em andamento na sua conta.', $outros);
+        }
+
+        return implode(' ', $frases);
     }
 
     /**
