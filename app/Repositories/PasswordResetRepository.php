@@ -49,6 +49,8 @@ final class PasswordResetRepository
               WHERE r.token_hash = :hash
                 AND r.used_at IS NULL
                 AND r.expires_at > NOW()
+                AND u.is_active = 1
+                AND u.deleted_at IS NULL
               LIMIT 1'
         );
 
