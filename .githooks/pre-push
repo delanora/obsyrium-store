@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+#
+# Verificação antes do push: sintaxe de todo PHP versionado e a suíte do
+# PHPUnit contra o banco descartável (obsyrium_store_test). Se algo falhar, o
+# push é abortado.
+#
+# Ativação, uma vez por clone:
+#   git config core.hooksPath .githooks
+
+set -euo pipefail
+
+repositorio=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$repositorio"
+
+# O repositório de produção pertence a outro usuário e é operado como root;
+# o -c vale só para estes comandos e não altera a configuração do Git.
+git_repo=(git -c safe.directory="$repositorio")
+
+if [ ! -f vendor/bin/phpunit ]; then
+    echo "pre-push: PHPUnit não encontrado. Rode 'composer install' (sem --no-dev)." >&2
+    exit 1
+fi
+
+echo "pre-push: verificando a sintaxe dos arquivos PHP versionados..."
+falhas=0
+
+while IFS= read -r -d '' arquivo; do
+    if ! saida=$(php -l "$arquivo" 2>&1); then
+        echo "$saida" >&2
+        falhas=1
+    fi
+done < <("${git_repo[@]}" ls-files -z -- '*.php')
+
+if [ "$falhas" -ne 0 ]; then
+    echo "pre-push: corrija os erros de sintaxe antes de enviar." >&2
+    exit 1
+fi
+
+echo "pre-push: rodando composer test (banco obsyrium_store_test)..."
+
+# O repositório de produção é operado como root; o Composer 2 só aceita isso
+# com a variável explícita. Em clone de desenvolvedor nada muda.
+if [ "$(id -u)" -eq 0 ]; then
+    export COMPOSER_ALLOW_SUPERUSER=1
+fi
+
+composer test
