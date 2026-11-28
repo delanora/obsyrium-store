@@ -75,11 +75,7 @@ $flash = App\Support\Session::takeFlash();
 
 	<?php require __DIR__ . '/../partials/cart-drawer.php'; ?>
 
-	<?php if ($flash !== null && $flash['type'] !== 'cart'): ?>
-		<div class="container">
-			<p class="flash flash--<?= $escape($flash['type']) ?>" role="status"><?= $escape($flash['message']) ?></p>
-		</div>
-	<?php endif; ?>
+	<?php require __DIR__ . '/../partials/flash.php'; ?>
 
 	<main id="conteudo">
 		<?php require $content; ?>
