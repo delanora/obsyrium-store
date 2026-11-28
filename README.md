@@ -6,6 +6,12 @@ Aplicação web desenvolvida em PHP, com arquitetura MVC, banco de dados relacio
 
 Este repositório contém o código-fonte da aplicação, scripts de banco de dados, testes e documentação técnica.
 
+### 1.1 Estado atual (28/11/2026)
+
+A loja está funcional de ponta a ponta: vitrine com hero gerenciável, catálogo com filtros e busca, página de produto, páginas institucionais, cadastro/login/redefinição de senha, área do cliente com endereços e LGPD, carrinho, checkout, pedidos com estoque e histórico, painel administrativo completo, frete pelo Melhor Envio com a tabela por estado como plano B e avisos por e-mail. A suíte automatizada tem 155 testes e 1.509 asserções (seção 41).
+
+O que falta está no roadmap de desenvolvimento, mantido fora do repositório: pagamento (Fase 6), domínio próprio para o e-mail da marca (Fase 6), endurecimento e retenção de dados (Fase 8) e a última onda de testes (OAuth do Melhor Envio, sessão e helpers).
+
 ## 2. Stack tecnológica
 
 | Camada | Tecnologia |
@@ -23,15 +29,16 @@ As versões efetivamente instaladas no ambiente de desenvolvimento atual estão 
 
 ### 2.1 Versões instaladas no ambiente de desenvolvimento
 
-Ambiente verificado em 15/11/2026 na VM de desenvolvimento, com o projeto em `/var/www/html/obsyrium-store`.
+Ambiente verificado em 15/11/2026 e revisto em 28/11/2026 na VM de desenvolvimento, com o projeto em `/var/www/html/obsyrium-store`.
 
 | Componente | Versão instalada |
 |---|---|
 | Sistema operacional | Debian GNU/Linux 12 (bookworm), kernel 6.1.0-54-amd64 |
-| PHP (CLI e `libapache2-mod-php8.2`) | 8.2.35 |
+| PHP (CLI e `libapache2-mod-php8.2`) | 8.2.36 |
 | Apache HTTP Server | 2.4.71-1~deb12u1 |
 | MariaDB Server / Client | 10.11.19-MariaDB-0+deb12u1 |
 | Composer | 2.5.5 |
+| PHPUnit (dependência de desenvolvimento) | 11.5.58 |
 
 Extensões PHP disponíveis e usadas pela aplicação: `pdo_mysql`, `mysqli`, `mbstring`, `intl`, `fileinfo`, `json` e `openssl`. Driver PDO ativo: `mysql`.
 
@@ -327,7 +334,7 @@ Antes de concluir uma alteração:
 4. Verificar logs e erros de console do navegador.
 5. Confirmar que nenhuma credencial ou arquivo local foi incluído no commit.
 
-Os testes devem cobrir principalmente autenticação, autorização, cálculo de valores, estoque, criação de pedidos e processamento de notificações externas.
+A suíte cobre autenticação, autorização, cálculo de valores, estoque, pedidos, e-mails transacionais, catálogo, painel e conteúdo; o detalhe está na seção 41.
 
 ## 13. Deploy
 
@@ -340,19 +347,20 @@ Os testes devem cobrir principalmente autenticação, autorização, cálculo de
 - Registrar procedimento de rollback para deploys e migrations.
 - Não executar migrations destrutivas sem backup e plano de reversão.
 
-## 14. Integrações previstas
+## 14. Integrações
 
-As integrações devem ser implementadas somente quando seus requisitos e credenciais estiverem definidos.
+Cada integração tem configuração própria, tratamento de falhas, logs sem dados sensíveis e testes isolados.
 
-- Gateway de pagamento.
-- Serviço de cálculo e acompanhamento de frete.
-- Serviço de envio de e-mails.
-
-Cada integração deve possuir configuração própria, tratamento de falhas, logs sem dados sensíveis e testes isolados.
+| Integração | Estado | Como funciona hoje |
+|---|---|---|
+| Frete (Melhor Envio) | Implementada | OAuth pelo painel, cotação por CEP com peso e medidas e desconexão. Sem conta conectada ou sem resposta da API, a loja cai na tabela por estado (`ShippingService`). |
+| E-mail (SMTP) | Implementada | PHPMailer com a conta do `.env`; seis avisos transacionais (conta criada, pedido recebido, pago, enviado, cancelado e entregue) e o link de redefinição de senha, enviados depois da resposta (`AfterResponse`). |
+| Pagamento | Pendente (Fase 6) | O pedido nasce `aguardando_pagamento` e a tabela `payments` existe vazia, à espera do provedor. Nenhuma cobrança é feita pelo site hoje. |
 
 ## 15. Documentação complementar
 
 - [`AGENTS.md`](./AGENTS.md): instruções para agentes de desenvolvimento.
+- `roadmap.md` (fora do repositório): planejamento por fases, com o que está concluído e o que falta.
 - Seção [2.1](#21-versões-instaladas-no-ambiente-de-desenvolvimento): versões instaladas no ambiente de desenvolvimento.
 - Seções [5.1](#51-servidor-web-neste-ambiente), [5.2](#52-banco-de-dados-neste-ambiente) e [5.3](#53-proxy): configuração atual da VM (servidor web, banco e ausência de proxy).
 
