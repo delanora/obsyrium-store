@@ -252,7 +252,8 @@ final class AccountController
 
     /**
      * Cancelamento pelo cliente: só vale enquanto o pedido aguarda pagamento.
-     * A regra mora no OrderService, que devolve as peças ao estoque junto.
+     * A regra mora no OrderService, que devolve as peças ao estoque junto e
+     * grava o motivo contado no histórico do pedido.
      */
     public function cancelOrder(): void
     {
@@ -263,11 +264,12 @@ final class AccountController
         }
 
         $numero = trim((string) ($_POST['number'] ?? ''));
-        $erro = (new OrderService(Connection::get()))->cancelForUser((int) $usuario['id'], $numero);
+        $motivo = trim((string) ($_POST['reason'] ?? ''));
+        $erro = (new OrderService(Connection::get()))->cancelForUser((int) $usuario['id'], $numero, $motivo);
 
         Session::flash(
             $erro === null ? 'success' : 'error',
-            $erro ?? 'Pedido cancelado. As peças voltaram ao estoque.'
+            $erro ?? 'Pedido cancelado. As peças voltaram ao estoque e o motivo ficou no histórico.'
         );
 
         $this->redirect('/conta/compras');

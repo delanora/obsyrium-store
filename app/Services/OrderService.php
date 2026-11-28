@@ -60,6 +60,15 @@ final class OrderService
 
     private const ADMIN_PER_PAGE = 25;
 
+    /**
+     * Motivo do cancelamento: uma frase cabe em 200 caracteres e três já dizem
+     * alguma coisa ("errei o tamanho" tem 15). O painel mostra o texto
+     * inteiro, sem cortar.
+     */
+    private const REASON_MIN = 3;
+
+    private const REASON_LIMIT = 200;
+
     private const ORDER_COLUMNS = 'o.id,
                     o.number,
                     o.status,
@@ -553,21 +562,32 @@ final class OrderService
 
         $itens = $this->itemsForOrders([(int) $linha['id']]);
 
-        return $this->hydrateOrder($linha, $itens[(int) $linha['id']] ?? []);
+        $pedido = $this->hydrateOrder($linha, $itens[(int) $linha['id']] ?? []);
+        $pedido['history'] = $this->historyForOrder((int) $linha['id']);
+
+        return $pedido;
     }
 
     /**
      * Muda a situação do pedido. Cancelar devolve as peças ao estoque na mesma
      * transação, uma única vez: a situação é travada por FOR UPDATE antes de
      * qualquer gravação, então dois cliques no botão não somam estoque duas
-     * vezes.
+     * vezes. Toda mudança vira uma linha do histórico; cancelar exige o motivo.
+     *
+     * @param string $actorName nome do administrador que está no painel
      *
      * @return string|null mensagem de erro, ou null quando mudou
      */
-    public function changeStatus(string $number, string $status): ?string
+    public function changeStatus(string $number, string $status, string $reason = '', string $actorName = ''): ?string
     {
         if (!isset(self::STATUS_LABELS[$status])) {
             return 'Situação inválida.';
+        }
+
+        $motivo = $status === 'cancelado' ? self::cancelReason($reason) : self::note($reason);
+
+        if ($status === 'cancelado' && $motivo === null) {
+            return 'Conte o motivo do cancelamento (de 3 a 200 caracteres).';
         }
 
         $this->pdo->beginTransaction();
@@ -614,6 +634,8 @@ final class OrderService
             if ($status === 'cancelado') {
                 $this->returnStock((int) $pedido['id']);
             }
+
+            $this->recordEvent((int) $pedido['id'], $atual, $status, 'loja', $actorName, $motivo);
 
             $this->pdo->commit();
 
@@ -701,12 +723,19 @@ final class OrderService
     /**
      * Cancelamento pelo próprio cliente, só enquanto o pedido aguarda
      * pagamento — depois disso, quem decide é a loja. A peça volta ao estoque
-     * na mesma transação. Devolve a mensagem de erro, ou null quando cancelou.
+     * na mesma transação e o motivo contado pelo cliente entra no histórico.
+     * Devolve a mensagem de erro, ou null quando cancelou.
      */
-    public function cancelForUser(int $userId, string $number): ?string
+    public function cancelForUser(int $userId, string $number, string $reason = ''): ?string
     {
         if ($userId <= 0 || $number === '') {
             return 'Pedido não encontrado.';
+        }
+
+        $motivo = self::cancelReason($reason);
+
+        if ($motivo === null) {
+            return 'Conte o motivo do cancelamento (de 3 a 200 caracteres).';
         }
 
         $this->pdo->beginTransaction();
@@ -738,6 +767,8 @@ final class OrderService
 
             $this->returnStock((int) $pedido['id']);
 
+            $this->recordEvent((int) $pedido['id'], 'aguardando_pagamento', 'cancelado', 'cliente', '', $motivo);
+
             $this->pdo->commit();
 
             return null;
@@ -748,6 +779,99 @@ final class OrderService
 
             throw $erro;
         }
+    }
+
+    /**
+     * Histórico do pedido, do mais antigo para o mais novo. O autor já sai
+     * pronto para a tela ("Cliente", "Loja · Felipe"), porque quem sabe quem
+     * mudou é o serviço, não a view.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function historyForOrder(int $orderId): array
+    {
+        $consulta = $this->pdo->prepare(
+            'SELECT from_status, to_status, actor, actor_name, reason, created_at
+               FROM order_events
+              WHERE order_id = :pedido
+              ORDER BY created_at ASC, id ASC'
+        );
+
+        $consulta->bindValue(':pedido', $orderId, PDO::PARAM_INT);
+        $consulta->execute();
+
+        $historico = [];
+
+        foreach ($consulta->fetchAll() as $linha) {
+            $de = (string) ($linha['from_status'] ?? '');
+            $nome = trim((string) ($linha['actor_name'] ?? ''));
+
+            $historico[] = [
+                'date' => date('d/m/Y H:i', strtotime((string) $linha['created_at'])),
+                'from' => $de !== '' ? self::statusLabel($de) : '',
+                'to' => self::statusLabel((string) $linha['to_status']),
+                'actor' => (string) $linha['actor'] === 'cliente' ? 'Cliente' : 'Loja',
+                'actor_name' => $nome,
+                'reason' => (string) ($linha['reason'] ?? ''),
+            ];
+        }
+
+        return $historico;
+    }
+
+    /**
+     * Grava uma linha do histórico. Roda dentro da transação que acabou de
+     * mudar a situação, para o histórico não contar mudança que não aconteceu.
+     */
+    private function recordEvent(
+        int $orderId,
+        string $from,
+        string $to,
+        string $actor,
+        string $actorName = '',
+        ?string $reason = null
+    ): void {
+        $nome = trim($actorName);
+
+        $this->pdo->prepare(
+            'INSERT INTO order_events (order_id, from_status, to_status, actor, actor_name, reason)
+             VALUES (:pedido, :de, :para, :autor, :nome, :motivo)'
+        )->execute([
+            ':pedido' => $orderId,
+            ':de' => $from,
+            ':para' => $to,
+            ':autor' => $actor,
+            ':nome' => $nome !== '' ? mb_substr($nome, 0, 80) : null,
+            ':motivo' => $reason,
+        ]);
+    }
+
+    /**
+     * Motivo do cancelamento: texto livre aparado, de 3 a 200 caracteres.
+     * Devolve null quando não serve, e aí o cancelamento não acontece — melhor
+     * recusar do que guardar um histórico com "." no lugar do motivo.
+     */
+    private static function cancelReason(string $reason): ?string
+    {
+        $texto = trim(preg_replace('/\s+/u', ' ', $reason) ?? '');
+        $tamanho = mb_strlen($texto);
+
+        if ($tamanho < self::REASON_MIN || $tamanho > self::REASON_LIMIT) {
+            return null;
+        }
+
+        return $texto;
+    }
+
+    /**
+     * Nota opcional da mudança de situação — o motivo só é obrigatório no
+     * cancelamento. Junta os espaços, apara e corta no limite da coluna.
+     */
+    private static function note(string $reason): ?string
+    {
+        $texto = trim(preg_replace('/\s+/u', ' ', $reason) ?? '');
+
+        return $texto === '' ? null : mb_substr($texto, 0, self::REASON_LIMIT);
     }
 
     public static function statusLabel(string $status): string

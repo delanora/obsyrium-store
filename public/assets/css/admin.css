@@ -768,6 +768,45 @@
     color: var(--color-warning);
 }
 
+/* Histórico do pedido: uma linha por mudança de situação, com autor e motivo */
+
+.admin-history {
+    display: grid;
+    gap: var(--space-3);
+}
+
+.admin-history__item {
+    padding-left: var(--space-3);
+    border-left: 1px solid var(--color-border);
+}
+
+.admin-history__date {
+    margin: 0;
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-history__change {
+    margin: 0;
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+}
+
+.admin-history__actor {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+}
+
+.admin-history__reason {
+    margin: var(--space-1) 0 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-base);
+    overflow-wrap: anywhere;
+}
+
 .admin-visually-hidden {
     position: absolute;
     width: 1px;

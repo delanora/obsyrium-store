@@ -80,12 +80,21 @@ $cepDoPedido = static function (string $cep): string {
 	</footer>
 
 	<?php if ((string) $pedido['status'] === 'aguardando_pagamento'): ?>
+		<?php $campoMotivo = 'motivo-cancelamento-' . preg_replace('/\D+/', '', (string) $pedido['number']); ?>
+
 		<form class="order__cancel" method="post" action="/conta/compras/cancelar">
 			<?= Csrf::field() ?>
 			<input type="hidden" name="number" value="<?= $escape((string) $pedido['number']) ?>">
 
-			<button class="order__cancel-button" type="submit">Cancelar pedido</button>
-			<span class="order__cancel-hint">Enquanto o pagamento não sai, cancelar devolve as peças ao estoque.</span>
+			<div class="order__cancel-field">
+				<label class="order__cancel-label" for="<?= $escape((string) $campoMotivo) ?>">Motivo do cancelamento</label>
+				<textarea class="order__cancel-input" id="<?= $escape((string) $campoMotivo) ?>" name="reason" rows="2" minlength="3" maxlength="200" required placeholder="Ex.: comprei o tamanho errado."></textarea>
+			</div>
+
+			<div class="order__cancel-actions">
+				<button class="order__cancel-button" type="submit">Cancelar pedido</button>
+				<span class="order__cancel-hint">Enquanto o pagamento não sai, cancelar devolve as peças ao estoque. O motivo fica guardado no histórico do pedido.</span>
+			</div>
 		</form>
 	<?php endif; ?>
 </li>

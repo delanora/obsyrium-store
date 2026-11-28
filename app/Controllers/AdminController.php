@@ -232,7 +232,7 @@ final class AdminController
      */
     public function changeStatus(array $params): void
     {
-        $this->admin();
+        $admin = $this->admin();
 
         $numero = (string) ($params['number'] ?? '');
 
@@ -241,7 +241,13 @@ final class AdminController
         }
 
         $novoStatus = (string) ($_POST['status'] ?? '');
-        $erro = (new OrderService(Connection::get()))->changeStatus($numero, $novoStatus);
+        $motivo = trim((string) ($_POST['reason'] ?? ''));
+        $erro = (new OrderService(Connection::get()))->changeStatus(
+            $numero,
+            $novoStatus,
+            $motivo,
+            (string) ($admin['name'] ?? '')
+        );
 
         if ($erro !== null) {
             Session::flash('error', $erro);

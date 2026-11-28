@@ -98,13 +98,44 @@ $podeCancelar = array_key_exists('cancelado', $adminPedido['next_statuses']);
 						</select>
 					</div>
 
+					<div class="field">
+						<label class="field__label" for="reason">Motivo</label>
+						<textarea class="field__input admin-textarea" id="reason" name="reason" rows="3" maxlength="200" placeholder="Ao cancelar, o motivo é obrigatório."></textarea>
+						<p class="field__hint">O motivo entra no histórico do pedido; nas outras mudanças é opcional.</p>
+					</div>
+
 					<button class="button" type="submit">Salvar situação</button>
 				</form>
 
 				<?php if ($podeCancelar): ?>
-					<p class="admin-note admin-note--warning">Cancelar devolve as peças deste pedido ao estoque.</p>
+					<p class="admin-note admin-note--warning">Cancelar devolve as peças deste pedido ao estoque e pede o motivo.</p>
 				<?php endif; ?>
 			<?php endif; ?>
+		</section>
+
+		<section class="admin-panel">
+			<h2 class="admin-panel__title">Histórico</h2>
+
+			<ol class="admin-history">
+				<li class="admin-history__item">
+					<p class="admin-history__date"><?= $escape(date('d/m/Y H:i', strtotime((string) $adminPedido['created_at']))) ?></p>
+					<p class="admin-history__change">Pedido feito</p>
+				</li>
+
+				<?php foreach ($adminPedido['history'] as $evento): ?>
+					<li class="admin-history__item">
+						<p class="admin-history__date"><?= $escape((string) $evento['date']) ?></p>
+						<p class="admin-history__change">
+							<?= $evento['from'] !== '' ? $escape((string) $evento['from']) . ' → ' : '' ?><?= $escape((string) $evento['to']) ?>
+						</p>
+						<p class="admin-history__actor"><?= $escape((string) $evento['actor']) ?><?= $evento['actor_name'] !== '' ? ' · ' . $escape((string) $evento['actor_name']) : '' ?></p>
+
+						<?php if ($evento['reason'] !== ''): ?>
+							<p class="admin-history__reason">“<?= $escape((string) $evento['reason']) ?>”</p>
+						<?php endif; ?>
+					</li>
+				<?php endforeach; ?>
+			</ol>
 		</section>
 
 		<section class="admin-panel">
