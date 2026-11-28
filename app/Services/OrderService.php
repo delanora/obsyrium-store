@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Repositories\AddressRepository;
 use App\Support\Crypto;
 use App\Support\Price;
+use DateTimeImmutable;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -57,7 +58,7 @@ final class OrderService
 
     private const HISTORY_LIMIT = 50;
 
-    private const ADMIN_LIMIT = 100;
+    private const ADMIN_PER_PAGE = 25;
 
     private const ORDER_COLUMNS = 'o.id,
                     o.number,
@@ -333,40 +334,131 @@ final class OrderService
     }
 
     /**
-     * Lista do painel: todos os pedidos, opcionalmente filtrados por situação,
-     * com o nome e o e-mail do cliente.
+     * Uma página da lista do painel, com busca por número, nome ou e-mail e
+     * filtro por período, além da situação. Sem filtro nenhum, é o histórico
+     * inteiro do mais novo para o mais antigo, 25 por página.
      *
-     * @return list<array<string, mixed>>
+     * Os filtros chegam crus da query string e são normalizados aqui: situação
+     * fora da lista, busca vazia e data inválida simplesmente não entram no
+     * WHERE. As datas são comparadas com o dia inteiro de `created_at`, então
+     * "de 01/03 até 01/03" traz o dia 1º completo.
+     *
+     * @return array{
+     *     itens: list<array<string, mixed>>,
+     *     total: int,
+     *     pagina: int,
+     *     paginas: int,
+     *     porPagina: int,
+     *     inicio: int,
+     *     fim: int,
+     *     status: string,
+     *     busca: string,
+     *     de: string,
+     *     ate: string
+     * }
      */
-    public function adminOrders(?string $status = null): array
-    {
-        $filtro = $status !== null && isset(self::STATUS_LABELS[$status]) ? $status : null;
-        $where = $filtro !== null ? ' WHERE o.status = :status' : '';
+    public function adminOrders(
+        string $status = '',
+        string $search = '',
+        string $from = '',
+        string $to = '',
+        int $page = 1
+    ): array {
+        $filtro = isset(self::STATUS_LABELS[$status]) ? $status : '';
+        $busca = mb_substr(trim($search), 0, 80);
+        $de = self::dateFilter($from);
+        $ate = self::dateFilter($to);
+        $pagina = max(1, $page);
+
+        $condicoes = [];
+        $parametros = [];
+
+        if ($filtro !== '') {
+            $condicoes[] = 'o.status = :status';
+            $parametros[':status'] = $filtro;
+        }
+
+        if ($busca !== '') {
+            $termo = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $busca) . '%';
+            $condicoes[] = '(o.number LIKE :buscaNumero OR u.name LIKE :buscaNome OR u.email LIKE :buscaEmail)';
+            $parametros[':buscaNumero'] = $termo;
+            $parametros[':buscaNome'] = $termo;
+            $parametros[':buscaEmail'] = $termo;
+        }
+
+        if ($de !== '') {
+            $condicoes[] = 'o.created_at >= :de';
+            $parametros[':de'] = $de . ' 00:00:00';
+        }
+
+        if ($ate !== '') {
+            $condicoes[] = 'o.created_at <= :ate';
+            $parametros[':ate'] = $ate . ' 23:59:59';
+        }
+
+        $where = $condicoes === [] ? '' : ' WHERE ' . implode(' AND ', $condicoes);
+        $origem = ' FROM orders o INNER JOIN users u ON u.id = o.user_id' . $where;
+
+        $contagem = $this->pdo->prepare('SELECT COUNT(*)' . $origem);
+        $contagem->execute($parametros);
+        $total = (int) $contagem->fetchColumn();
+
+        $paginas = max(1, (int) ceil($total / self::ADMIN_PER_PAGE));
+        $pagina = min($pagina, $paginas);
+        $offset = ($pagina - 1) * self::ADMIN_PER_PAGE;
 
         $consulta = $this->pdo->prepare(
             'SELECT ' . self::ORDER_COLUMNS . ',
                     u.name AS customer_name,
-                    u.email AS customer_email
-               FROM orders o
-               INNER JOIN users u ON u.id = o.user_id' . $where . '
+                    u.email AS customer_email' . $origem . '
               ORDER BY o.created_at DESC, o.id DESC
-              LIMIT :limite'
+              LIMIT :limite OFFSET :offset'
         );
 
-        if ($filtro !== null) {
-            $consulta->bindValue(':status', $filtro);
+        foreach ($parametros as $marcador => $valor) {
+            $consulta->bindValue($marcador, $valor);
         }
 
-        $consulta->bindValue(':limite', self::ADMIN_LIMIT, PDO::PARAM_INT);
+        $consulta->bindValue(':limite', self::ADMIN_PER_PAGE, PDO::PARAM_INT);
+        $consulta->bindValue(':offset', $offset, PDO::PARAM_INT);
         $consulta->execute();
 
         $linhas = $consulta->fetchAll();
         $itensPorPedido = $linhas === [] ? [] : $this->itemsForOrders($this->ids($linhas));
 
-        return array_map(
-            fn (array $linha): array => $this->hydrateOrder($linha, $itensPorPedido[(int) $linha['id']] ?? []),
-            $linhas
-        );
+        return [
+            'itens' => array_map(
+                fn (array $linha): array => $this->hydrateOrder($linha, $itensPorPedido[(int) $linha['id']] ?? []),
+                $linhas
+            ),
+            'total' => $total,
+            'pagina' => $pagina,
+            'paginas' => $paginas,
+            'porPagina' => self::ADMIN_PER_PAGE,
+            'inicio' => $total === 0 ? 0 : $offset + 1,
+            'fim' => min($offset + self::ADMIN_PER_PAGE, $total),
+            'status' => $filtro,
+            'busca' => $busca,
+            'de' => $de,
+            'ate' => $ate,
+        ];
+    }
+
+    /**
+     * Aceita só data no formato do `<input type="date">` que existe de verdade
+     * (2026-02-30 não passa). Qualquer outra coisa vira filtro vazio.
+     */
+    private static function dateFilter(string $value): string
+    {
+        $value = trim($value);
+
+        if ($value === '') {
+            return '';
+        }
+
+        $data = DateTimeImmutable::createFromFormat('Y-m-d', $value);
+
+        return $data !== false && $data->format('Y-m-d') === $value ? $value : '';
     }
 
     /**

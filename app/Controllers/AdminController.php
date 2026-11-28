@@ -85,11 +85,18 @@ final class AdminController
     public function orders(): void
     {
         $admin = $this->admin();
-        $status = isset($_GET['status']) ? (string) $_GET['status'] : '';
+
+        $pedidos = (new OrderService(Connection::get()))->adminOrders(
+            isset($_GET['status']) ? (string) $_GET['status'] : '',
+            isset($_GET['q']) ? (string) $_GET['q'] : '',
+            isset($_GET['de']) ? (string) $_GET['de'] : '',
+            isset($_GET['ate']) ? (string) $_GET['ate'] : '',
+            (int) ($_GET['pagina'] ?? 1)
+        );
 
         $this->render('orders', 'Pedidos — Administração Obsyrium', $admin, 'pedidos', [
-            'pedidos' => (new OrderService(Connection::get()))->adminOrders($status),
-            'filtro' => isset(OrderService::STATUS_LABELS[$status]) ? $status : '',
+            'pedidos' => $pedidos,
+            'filtro' => $pedidos['status'],
         ]);
     }
 
