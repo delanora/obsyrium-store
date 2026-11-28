@@ -606,6 +606,65 @@
     line-height: var(--line-height-base);
 }
 
+/* Abrir o pedido: o cartão da lista leva ao detalhe */
+
+.order__open {
+    margin: 0;
+}
+
+.order__open a {
+    color: var(--color-accent);
+    font-size: var(--font-size-sm);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+}
+
+.order__open a:hover {
+    border-bottom-color: currentColor;
+}
+
+.account__back {
+    margin: 0 0 var(--space-3);
+    font-size: var(--font-size-sm);
+}
+
+.account__back a {
+    color: var(--color-text-muted);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+}
+
+.account__back a:hover {
+    border-bottom-color: currentColor;
+    color: var(--color-text);
+}
+
+/* Cancelamento: recolhido no fim do detalhe do pedido, só para quem procura */
+
+.order-cancel {
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--color-border);
+}
+
+.order-cancel__summary {
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-xs);
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.order-cancel__summary:hover {
+    color: var(--color-text-muted);
+}
+
+.order-cancel[open] .order__cancel {
+    margin-top: var(--space-3);
+    padding-top: 0;
+    border-top: 0;
+}
+
 /* LGPD: exportar os dados e encerrar a conta */
 
 .account__danger {

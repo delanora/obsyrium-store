@@ -67,6 +67,7 @@ return static function (Router $router): void {
     $router->get('/conta/enderecos/{id}', [AccountController::class, 'editAddress']);
 
     $router->get('/conta/compras', [AccountController::class, 'orders']);
+    $router->get('/conta/compras/{number}', [AccountController::class, 'order']);
     $router->post('/conta/compras/cancelar', [AccountController::class, 'cancelOrder']);
 
     $router->get('/cadastro', [AuthController::class, 'showRegister']);

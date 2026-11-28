@@ -2,15 +2,18 @@
 
 declare(strict_types=1);
 
-use App\Support\Csrf;
-
 /*
  * Cartão de um pedido: número, data, situação, itens, endereço de entrega e
- * valores. Usado na aba Compras e na confirmação do checkout, sempre a partir
- * do retrato gravado no fechamento — preço, nome e endereço do pedido não
- * mudam quando o produto ou o perfil do cliente mudam depois.
+ * valores. Usado na aba Compras, na confirmação do checkout e no detalhe do
+ * pedido, sempre a partir do retrato gravado no fechamento — preço, nome e
+ * endereço do pedido não mudam quando o produto ou o perfil do cliente mudam
+ * depois.
+ *
+ * O cartão não cancela nada: o cancelamento vive no detalhe do pedido, para
+ * quem foi procurar.
  *
  * @var array<string, mixed> $pedido
+ * @var bool $pedidoAberto quando o cartão já está na página do próprio pedido
  */
 
 $pecasDoPedido = (int) $pedido['pieces'];
@@ -79,22 +82,9 @@ $cepDoPedido = static function (string $cep): string {
 		</dl>
 	</footer>
 
-	<?php if ((string) $pedido['status'] === 'aguardando_pagamento'): ?>
-		<?php $campoMotivo = 'motivo-cancelamento-' . preg_replace('/\D+/', '', (string) $pedido['number']); ?>
-
-		<form class="order__cancel" method="post" action="/conta/compras/cancelar">
-			<?= Csrf::field() ?>
-			<input type="hidden" name="number" value="<?= $escape((string) $pedido['number']) ?>">
-
-			<div class="order__cancel-field">
-				<label class="order__cancel-label" for="<?= $escape((string) $campoMotivo) ?>">Motivo do cancelamento</label>
-				<textarea class="order__cancel-input" id="<?= $escape((string) $campoMotivo) ?>" name="reason" rows="2" minlength="3" maxlength="200" required placeholder="Ex.: comprei o tamanho errado."></textarea>
-			</div>
-
-			<div class="order__cancel-actions">
-				<button class="order__cancel-button" type="submit">Cancelar pedido</button>
-				<span class="order__cancel-hint">Enquanto o pagamento não sai, cancelar devolve as peças ao estoque. O motivo fica guardado no histórico do pedido.</span>
-			</div>
-		</form>
+	<?php if (empty($pedidoAberto)): ?>
+		<p class="order__open">
+			<a href="/conta/compras/<?= $escape(rawurlencode((string) $pedido['number'])) ?>">Abrir pedido</a>
+		</p>
 	<?php endif; ?>
 </li>

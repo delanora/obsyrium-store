@@ -251,6 +251,30 @@ final class AccountController
     }
 
     /**
+     * Detalhe de um pedido. É a única tela que oferece o cancelamento, e ele
+     * fica recolhido no fim, depois do resumo: o cliente precisa abrir o
+     * pedido e procurar para desfazer a compra.
+     *
+     * @param array<string, string> $params
+     */
+    public function order(array $params): void
+    {
+        $usuario = $this->usuario();
+        $numero = (string) ($params['number'] ?? '');
+
+        $pedido = (new OrderService(Connection::get()))->orderForUser((int) $usuario['id'], $numero);
+
+        if ($pedido === null) {
+            $this->naoEncontrado();
+        }
+
+        $this->render('order', sprintf('Pedido %s — Obsyrium Store', $numero), [
+            'aba' => 'compras',
+            'pedido' => $pedido,
+        ]);
+    }
+
+    /**
      * Cancelamento pelo cliente: só vale enquanto o pedido aguarda pagamento.
      * A regra mora no OrderService, que devolve as peças ao estoque junto e
      * grava o motivo contado no histórico do pedido.
@@ -272,7 +296,11 @@ final class AccountController
             $erro ?? 'Pedido cancelado. As peças voltaram ao estoque e o motivo ficou no histórico.'
         );
 
-        $this->redirect('/conta/compras');
+        // De volta ao próprio pedido: o cliente vê a situação nova e o motivo
+        // registrado ali mesmo. Sem número válido, a lista é o destino seguro.
+        $this->redirect($erro === null && $numero !== ''
+            ? '/conta/compras/' . rawurlencode($numero)
+            : '/conta/compras');
     }
 
     /**
@@ -383,11 +411,22 @@ final class AccountController
         $contaUfs = $contexto['ufs'] ?? [];
         $contaEdicao = $contexto['edicao'] ?? null;
         $contaPedidos = $contexto['pedidos'] ?? [];
+        $contaPedido = $contexto['pedido'] ?? null;
         $content = $basePath . '/resources/views/account/' . $view . '.php';
 
         $metaRobots = 'noindex, follow';
 
         require $basePath . '/resources/views/layouts/site.php';
+    }
+
+    private function naoEncontrado(): never
+    {
+        http_response_code(404);
+        header('Content-Type: text/html; charset=UTF-8');
+
+        require dirname(__DIR__, 2) . '/resources/views/errors/404.php';
+
+        exit;
     }
 
     private function redirect(string $path): never

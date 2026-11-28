@@ -160,7 +160,7 @@ $erroExclusao = isset($errors['delete_account']) || isset($errors['delete_passwo
 
 					<div class="account__danger">
 						<h3 class="account__danger-title">Excluir conta</h3>
-						<p class="account__danger-text">Ao excluir, seu nome, CPF, telefone, e-mail e senha são apagados, os endereços salvos são removidos e o endereço copiado em cada pedido vira um texto genérico. Os pedidos continuam como registro da venda, sem os seus dados. Pedidos em andamento seguram a exclusão: os aguardando pagamento podem ser cancelados em Compras; os já pagos ou enviados só depois da entrega.</p>
+						<p class="account__danger-text">Ao excluir, seu nome, CPF, telefone, e-mail e senha são apagados, os endereços salvos são removidos e o endereço copiado em cada pedido vira um texto genérico. Os pedidos continuam como registro da venda, sem os seus dados. Pedidos em andamento seguram a exclusão: os aguardando pagamento podem ser cancelados no próprio pedido, em Compras; os já pagos ou enviados só depois da entrega.</p>
 
 						<?php if (isset($errors['delete_account'])): ?>
 							<p class="field__error"><?= $escape($errors['delete_account']) ?></p>
