@@ -49,7 +49,8 @@ final class StockService
         'disponivel' => '(COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0))',
     ];
 
-    private const LOW_STOCK = 2;
+    /** Saldo disponível a partir do qual a peça já conta como estoque baixo. */
+    public const LOW_STOCK = 2;
 
     private const DISPONIVEL = '(COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0))';
 

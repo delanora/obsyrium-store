@@ -37,7 +37,12 @@ final class DashboardService
      *     pecas: int,
      *     faturamento: int,
      *     faturamento_label: string,
-     *     clientes: int
+     *     clientes: int,
+     *     estoque: array{
+     *         limite: int,
+     *         baixo: array{contagem: int, itens: list<array{produto: string, tamanho: string, disponivel: int}>},
+     *         esgotados: array{contagem: int, itens: list<array{produto: string, tamanho: string, disponivel: int}>}
+     *     }
      * }
      */
     public function summary(int $quantidadeMeses = 6): array
@@ -101,6 +106,91 @@ final class DashboardService
             'faturamento' => (int) $totais['faturamento'],
             'faturamento_label' => Price::format((int) $totais['faturamento']),
             'clientes' => $clientes,
+            'estoque' => $this->stockAlerts(),
         ];
+    }
+
+    /**
+     * Avisos de estoque da tela inicial: tamanhos com saldo baixo e tamanhos sem
+     * saldo, com a contagem completa e os primeiros da lista.
+     *
+     * Usa a mesma régua da central de estoque: só produto ativo (`is_active =
+     * 1`) e o disponível (`quantity - reserved`), porque peça reservada já está
+     * vendida. O corte de "baixo" vem de `StockService::LOW_STOCK`, para o
+     * painel e o estoque nunca discordarem.
+     *
+     * @return array{
+     *     limite: int,
+     *     baixo: array{contagem: int, itens: list<array{produto: string, tamanho: string, disponivel: int}>},
+     *     esgotados: array{contagem: int, itens: list<array{produto: string, tamanho: string, disponivel: int}>}
+     * }
+     */
+    private function stockAlerts(int $limit = 5): array
+    {
+        $disponivel = '(COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0))';
+        $base = 'FROM product_variants v
+                 INNER JOIN products p ON p.id = v.product_id
+                 LEFT JOIN stock s ON s.variant_id = v.id
+                 WHERE p.is_active = 1';
+
+        $contagem = $this->pdo->query(
+            'SELECT COALESCE(SUM(' . $disponivel . ' > 0 AND ' . $disponivel . ' <= ' . StockService::LOW_STOCK . '), 0) AS baixo,
+                    COALESCE(SUM(' . $disponivel . ' <= 0), 0) AS esgotados
+               ' . $base
+        )->fetch();
+
+        return [
+            'limite' => StockService::LOW_STOCK,
+            'baixo' => [
+                'contagem' => (int) ($contagem['baixo'] ?? 0),
+                'itens' => $this->stockAlertItems(
+                    $base,
+                    $disponivel,
+                    $disponivel . ' > 0 AND ' . $disponivel . ' <= ' . StockService::LOW_STOCK,
+                    'ASC',
+                    $limit
+                ),
+            ],
+            'esgotados' => [
+                'contagem' => (int) ($contagem['esgotados'] ?? 0),
+                'itens' => $this->stockAlertItems($base, $disponivel, $disponivel . ' <= 0', 'DESC', $limit),
+            ],
+        ];
+    }
+
+    /**
+     * Lista curta de variações para um dos avisos: nome do produto, tamanho e
+     * quanto sobrou. Baixo sobe do mais apertado; esgotado desce do que zerou
+     * por último.
+     *
+     * @return list<array{produto: string, tamanho: string, disponivel: int}>
+     */
+    private function stockAlertItems(string $base, string $disponivel, string $condicao, string $ordem, int $limit): array
+    {
+        $consulta = $this->pdo->prepare(
+            'SELECT p.name, v.size, ' . $disponivel . ' AS disponivel
+               ' . $base . '
+                AND ' . $condicao . '
+              ORDER BY ' . $disponivel . ' ' . $ordem . ',
+                       p.name ASC,
+                       FIELD(v.size, \'PP\', \'P\', \'M\', \'G\', \'GG\', \'XG\', \'XGG\'),
+                       v.size ASC
+              LIMIT :limite'
+        );
+
+        $consulta->bindValue(':limite', max(1, $limit), PDO::PARAM_INT);
+        $consulta->execute();
+
+        $itens = [];
+
+        foreach ($consulta->fetchAll() as $linha) {
+            $itens[] = [
+                'produto' => (string) $linha['name'],
+                'tamanho' => (string) $linha['size'],
+                'disponivel' => max(0, (int) $linha['disponivel']),
+            ];
+        }
+
+        return $itens;
     }
 }

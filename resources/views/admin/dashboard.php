@@ -17,6 +17,40 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 $meses = $adminResumo['meses'];
 $totalMeses = max(1, count($meses));
 
+// Avisos de estoque: contagem completa e os primeiros tamanhos de cada lista.
+$estoque = $adminResumo['estoque'];
+$tamanhos = static fn (int $quantidade): string => $quantidade === 1 ? 'tamanho' : 'tamanhos';
+
+$avisos = [
+	[
+		'titulo' => 'Estoque baixo',
+		'texto' => $estoque['baixo']['contagem'] === 0
+			? 'Nenhum tamanho com estoque baixo.'
+			: sprintf(
+				'%d %s com até %d peças disponíveis na loja.',
+				$estoque['baixo']['contagem'],
+				$tamanhos($estoque['baixo']['contagem']),
+				(int) $estoque['limite']
+			),
+		'itens' => $estoque['baixo']['itens'],
+		'contagem' => (int) $estoque['baixo']['contagem'],
+		'link' => '/admin/estoque?aba=estoque&ordem=disponivel&direcao=asc',
+	],
+	[
+		'titulo' => 'Sem saldo',
+		'texto' => $estoque['esgotados']['contagem'] === 0
+			? 'Nenhum tamanho esgotado.'
+			: sprintf(
+				'%d %s sem nenhuma peça disponível.',
+				$estoque['esgotados']['contagem'],
+				$tamanhos($estoque['esgotados']['contagem'])
+			),
+		'itens' => $estoque['esgotados']['itens'],
+		'contagem' => (int) $estoque['esgotados']['contagem'],
+		'link' => '/admin/estoque?aba=esgotados',
+	],
+];
+
 $maxPedidos = 1;
 $maxFaturamento = 1;
 
@@ -89,6 +123,35 @@ $area = sprintf('30,170 %s 570,170', $linha);
 		<p class="admin-stat__value admin-stat__value--money"><?= $escape((string) $adminResumo['faturamento_label']) ?></p>
 		<p class="admin-stat__note">Sem frete e sem pedidos cancelados</p>
 	</article>
+</section>
+
+<section class="admin-charts admin-alerts" aria-label="Avisos de estoque">
+	<?php foreach ($avisos as $aviso): ?>
+		<article class="admin-panel">
+			<div class="admin-panel__head">
+				<h2 class="admin-panel__title"><?= $escape($aviso['titulo']) ?></h2>
+				<p class="admin-panel__text"><?= $escape($aviso['texto']) ?></p>
+			</div>
+
+			<?php if ($aviso['itens'] !== []): ?>
+				<ul class="admin-lowstock">
+					<?php foreach ($aviso['itens'] as $item): ?>
+						<li class="admin-lowstock__item">
+							<span class="admin-lowstock__name"><?= $escape($item['produto']) ?></span>
+							<span class="admin-lowstock__meta">Tamanho <?= $escape($item['tamanho']) ?></span>
+							<span class="admin-lowstock__count<?= $item['disponivel'] === 0 ? ' admin-lowstock__count--zero' : '' ?>"><?= $item['disponivel'] === 0 ? 'Sem saldo' : (int) $item['disponivel'] . ' disp.' ?></span>
+						</li>
+					<?php endforeach; ?>
+				</ul>
+
+				<?php if ($aviso['contagem'] > count($aviso['itens'])): ?>
+					<p class="admin-lowstock__more">e mais <?= $aviso['contagem'] - count($aviso['itens']) ?> <?= $tamanhos($aviso['contagem'] - count($aviso['itens'])) ?> na central de estoque.</p>
+				<?php endif; ?>
+
+				<a class="admin-link-button admin-lowstock__link" href="<?= $escape($aviso['link']) ?>">Ver no estoque</a>
+			<?php endif; ?>
+		</article>
+	<?php endforeach; ?>
 </section>
 
 <section class="admin-charts">
