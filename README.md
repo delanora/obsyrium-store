@@ -849,9 +849,10 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (29 testes, 214 asserções)**:
+- **Cobertura atual (34 testes, 300 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
+  - **Painel (HTTP real)**: servidor embutido com o banco de teste; todas as rotas `/admin/*` sem sessão respondem 303 para `/admin/login`; POST de login e de ação sem token ou com token errado respondem 403; com token válido a ação passa; administrador desativado tem a sessão encerrada pelo middleware.
   - **Estoque**: ajuste com movimento (quantidade, saldo, motivo e responsável), saldo igual sem linha, saldo abaixo do reservado, números negativos e acima do máximo, saldo defasado, paginação do histórico e tipo de movimento inválido.
   - **Autenticação**: cadastro válido com sessão aberta, validações de CPF/senha/termos, mensagem igual para e-mail desconhecido e senha errada, bloqueio depois de cinco falhas, conta inativa, login de administração e sessões de cliente e admin separadas.
 - **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`).
