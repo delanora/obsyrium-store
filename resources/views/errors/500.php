@@ -10,7 +10,7 @@ declare(strict_types=1);
 $errorStatus = 500;
 $errorEyebrow = 'Erro 500';
 $errorTitle = 'Algo saiu do esperado';
-$errorMessage = 'Não foi possível concluir esta página agora. Nada do que você fez foi perdido.';
+$errorMessage = 'Não foi possível concluir esta página agora. O erro ficou registrado para a loja.';
 $errorHint = 'Tente de novo em alguns instantes. Se continuar, fale com a loja.';
 
 require __DIR__ . '/layout.php';
