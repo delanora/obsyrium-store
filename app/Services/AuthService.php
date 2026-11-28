@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Repositories\UserRepository;
+use App\Support\Auth;
 use App\Support\Cpf;
 use App\Support\Crypto;
 use App\Support\Session;
@@ -152,24 +153,13 @@ final class AuthService
     }
 
     /**
+     * Já vem conferido pelo AuthenticationMiddleware: conta existente, ativa e
+     * não excluída, lida do banco nesta requisição.
+     *
      * @return array<string, mixed>|null
      */
     public function currentUser(): ?array
     {
-        $id = Session::userId();
-
-        if ($id === null) {
-            return null;
-        }
-
-        $usuario = $this->users->findById($id);
-
-        if ($usuario === null || !$usuario['is_active'] || $usuario['deleted_at'] !== null) {
-            Session::logout();
-
-            return null;
-        }
-
-        return $usuario;
+        return Auth::user();
     }
 }

@@ -13,6 +13,7 @@ use App\Services\AccountService;
 use App\Services\LoginThrottle;
 use App\Services\OrderService;
 use App\Services\PrivacyService;
+use App\Support\Auth;
 use App\Support\Csrf;
 use App\Support\Session;
 
@@ -316,10 +317,9 @@ final class AccountController
      */
     private function usuario(): array
     {
-        $usuario = $this->service()->user(Session::userId() ?? 0);
+        $usuario = Auth::user();
 
-        if ($usuario === null || !$usuario['is_active'] || $usuario['deleted_at'] !== null) {
-            Session::forgetUser();
+        if ($usuario === null) {
             Session::flash('error', 'Entre na sua conta para abrir o perfil.');
             $this->redirect('/login');
         }

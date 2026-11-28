@@ -11,6 +11,7 @@ declare(strict_types=1);
  * apenas a página genérica de erro.
  */
 
+use App\Middleware\AuthenticationMiddleware;
 use App\Routing\Router;
 use App\Support\Session;
 use Config\Env;
@@ -89,6 +90,10 @@ Env::load($basePath . '/.env');
 
 // A sessão começa aqui: cabeçalho, CSRF e mensagens dependem dela.
 Session::start();
+
+// Reconhece cliente e administrador antes de qualquer rota: a conta precisa
+// continuar existindo e ativa, e não basta o identificador guardado na sessão.
+(new AuthenticationMiddleware())->handle();
 
 $router = new Router();
 

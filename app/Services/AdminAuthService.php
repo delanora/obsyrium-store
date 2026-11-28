@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Repositories\AdminRepository;
+use App\Support\Auth;
 use App\Support\Session;
 
 /**
@@ -71,24 +72,13 @@ final class AdminAuthService
     }
 
     /**
+     * Já vem conferido pelo AuthenticationMiddleware: administrador existente e
+     * ativo, lido do banco nesta requisição.
+     *
      * @return array<string, mixed>|null
      */
     public function currentAdmin(): ?array
     {
-        $id = Session::adminId();
-
-        if ($id === null) {
-            return null;
-        }
-
-        $admin = $this->admins->findById($id);
-
-        if ($admin === null || !$admin['is_active']) {
-            Session::adminLogout();
-
-            return null;
-        }
-
-        return $admin;
+        return Auth::admin();
     }
 }

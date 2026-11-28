@@ -20,6 +20,7 @@ use App\Services\ProductAdminService;
 use App\Services\ShippingService;
 use App\Services\SizeGuideService;
 use App\Services\StockService;
+use App\Support\Auth;
 use App\Support\Cep;
 use App\Support\Csrf;
 use App\Support\Session;
@@ -1294,7 +1295,7 @@ final class AdminController
      */
     private function admin(): array
     {
-        $admin = $this->auth()->currentAdmin();
+        $admin = Auth::admin();
 
         if ($admin === null) {
             Session::flash('error', 'Entre com uma conta de administração.');
