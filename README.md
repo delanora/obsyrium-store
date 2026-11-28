@@ -819,3 +819,11 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Status HTTP**: cada chamador continua definindo o código (`http_response_code(403/404/500)`) antes de incluir a view; a moldura não altera o status.
 - **Acessibilidade**: `main` com `id="conteudo"`, `h1` único, número decorativo com `aria-hidden`, `noindex, nofollow` e os botões empilhados no celular.
 - **Testes desta entrega**: 404 real em rota inexistente e 403 real em `POST /cadastro` sem token, ambos com o HTML novo e o status correto; 500 renderizado por inclusão direta da view, sem aviso de PHP; `errors.css` servido com 200.
+
+## 39. Aviso de retorno (toast)
+
+- **Um componente para site e painel**: `resources/views/partials/flash.php` desenha o toast — ícone, título ("Tudo certo" / "Atenção"), mensagem, botão de fechar e barra de progresso. O site inclui o partial no `layouts/site.php` e o painel no `layouts/admin.php`; o tipo `cart` continua com o toast próprio do carrinho.
+- **Estilo compartilhado**: as regras do toast saíram de `layout.css` e moram em `components.css`, que os dois layouts já carregam. O painel não depende mais de `.admin-flash` (bloco removido de `admin.css`).
+- **Comportamento**: `assets/js/flash.js`, carregado pelos dois layouts, fecha pelo botão e, no sucesso, sozinho em sete segundos; passar o mouse ou focar pausa a contagem e a barra. O erro não fecha sozinho. Com `prefers-reduced-motion`, entram e saída ficam sem animação, mas o fechamento automático continua.
+- **No painel**: o toast fica no mesmo lugar do site (canto superior direito, abaixo da barra do admin), com o mesmo visual escuro e dourado, em vez da faixa cinza dentro do conteúdo.
+- **Testes desta entrega**: `layouts/admin.php` renderizado com flash de sucesso em CLI, conferindo o markup do toast, `flash.js` versionado e a ausência de `admin-flash`; home conferida com `flash.js`, `components.css` contendo as regras e `layout.css` sem elas.

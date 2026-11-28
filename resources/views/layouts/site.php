@@ -83,6 +83,7 @@ $flash = App\Support\Session::takeFlash();
 
 	<?php require __DIR__ . '/../partials/footer.php'; ?>
 
+	<script src="<?= $asset('/assets/js/flash.js') ?>" defer></script>
 	<script src="<?= $asset('/assets/js/site.js') ?>" defer></script>
 </body>
 </html>

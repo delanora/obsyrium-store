@@ -161,24 +161,6 @@
     padding: var(--space-5) var(--space-4) var(--space-8);
 }
 
-.admin-flash {
-    margin: 0;
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-sm);
-}
-
-.admin-flash--success {
-    background-color: rgb(98 181 122 / 12%);
-    color: var(--color-success);
-}
-
-.admin-flash--error,
-.admin-flash--cart {
-    background-color: rgb(224 87 74 / 12%);
-    color: var(--color-danger);
-}
-
 .admin-head {
     display: flex;
     flex-direction: column;

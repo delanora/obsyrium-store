@@ -92,13 +92,12 @@ $adminItens = [
 		<?php endif; ?>
 
 		<main class="admin-main" id="conteudo">
-			<?php if ($flash !== null): ?>
-				<p class="admin-flash admin-flash--<?= $escape($flash['type']) ?>" role="status"><?= $escape($flash['message']) ?></p>
-			<?php endif; ?>
+			<?php require __DIR__ . '/../partials/flash.php'; ?>
 
 			<?php require $content; ?>
 		</main>
 
+		<script src="<?= $asset('/assets/js/flash.js') ?>" defer></script>
 		<script src="<?= $asset('/assets/js/admin.js') ?>" defer></script>
 	</div>
 </body>
