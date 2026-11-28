@@ -21,6 +21,13 @@ abstract class HttpTestCase extends TestCase
 
     protected string $base = '';
 
+    /**
+     * Quando ligado, o servidor de teste usa o próprio endereço como `APP_URL`.
+     * Só o teste do OAuth do Melhor Envio precisa disso: a volta da autorização
+     * tem de cair no host do painel aberto, e não no domínio de produção.
+     */
+    protected bool $useTestAppUrl = false;
+
     private string $httpLog = '';
 
     protected function setUp(): void
@@ -207,6 +214,10 @@ abstract class HttpTestCase extends TestCase
 
         $ambiente = getenv();
         $ambiente['TEST_SMTP_PORT'] = (string) $this->smtpPort;
+
+        if ($this->useTestAppUrl) {
+            $ambiente['TEST_APP_URL'] = $this->base;
+        }
 
         $processo = proc_open(
             [PHP_BINARY, '-S', '127.0.0.1:' . $porta, '-t', $raiz . '/public', $raiz . '/tests/Support/http-router.php'],

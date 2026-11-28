@@ -63,6 +63,17 @@ if ($smtp !== false && $smtp !== '') {
     $valores['MAIL_FROM_ADDRESS'] = '';
 }
 
+/*
+ * O endereço público do servidor de teste vale como APP_URL para as telas que
+ * montam link absoluto (canônico, retorno do OAuth). Sem isso o teste de
+ * conexão do Melhor Envio cairia no domínio de produção.
+ */
+$appUrl = getenv('TEST_APP_URL');
+
+if ($appUrl !== false && $appUrl !== '') {
+    $valores['APP_URL'] = rtrim($appUrl, '/');
+}
+
 $propriedade->setValue(null, $valores);
 
 require dirname(__DIR__, 2) . '/public/index.php';

@@ -9,6 +9,7 @@ use App\Repositories\AdminRepository;
 use App\Repositories\UserRepository;
 use App\Support\Auth;
 use App\Support\Session;
+use PDO;
 
 /**
  * Reconhece o cliente e o administrador a cada requisição.
@@ -23,6 +24,14 @@ use App\Support\Session;
  */
 final class AuthenticationMiddleware
 {
+    /**
+     * O banco pode ser passado nos testes, que usam o descartável; no front
+     * controller fica nulo e vale a conexão normal da aplicação.
+     */
+    public function __construct(private readonly ?PDO $pdo = null)
+    {
+    }
+
     public function handle(): void
     {
         Auth::reset();
@@ -34,7 +43,7 @@ final class AuthenticationMiddleware
             return;
         }
 
-        $pdo = Connection::get();
+        $pdo = $this->pdo ?? Connection::get();
 
         $this->resolveUser(new UserRepository($pdo), $userId);
         $this->resolveAdmin(new AdminRepository($pdo), $adminId);

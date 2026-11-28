@@ -49,8 +49,15 @@ final class MelhorEnvioService
 
     private string $error = '';
 
-    public function __construct(private readonly PDO $pdo)
-    {
+    /**
+     * O endereço base pode ser trocado nos testes, que sobem uma API local no
+     * lugar do Melhor Envio; em produção ele fica nulo e vale o endereço do
+     * sandbox ou da produção, conforme a configuração da loja.
+     */
+    public function __construct(
+        private readonly PDO $pdo,
+        private readonly ?string $baseUrl = null
+    ) {
     }
 
     public function lastError(): string
@@ -105,7 +112,9 @@ final class MelhorEnvioService
             // O código devolvido na autorização vale uma vez só e expira rápido:
             // o caso comum aqui é ele ter sido usado ou ter demorado, não a
             // credencial. Credencial recusada pede outro caminho de conserto.
-            $this->error = str_contains($this->error, 'invalid_client')
+            $recusa = str_contains($this->error, 'invalid_client') || str_contains($this->error, '(401)');
+
+            $this->error = $recusa
                 ? 'O Melhor Envio recusou as credenciais do aplicativo (Client ID/Secret). Use "Testar credenciais" e confira se os dois são do mesmo aplicativo.'
                 : $this->error . ' O código de autorização vale uma vez só: clique em Conectar de novo.';
 
@@ -347,6 +356,10 @@ final class MelhorEnvioService
 
     private function base(array $config): string
     {
+        if ($this->baseUrl !== null && $this->baseUrl !== '') {
+            return rtrim($this->baseUrl, '/');
+        }
+
         return ($config['melhorenvio_sandbox'] ?? false) ? self::SANDBOX : self::PRODUCTION;
     }
 
