@@ -52,7 +52,7 @@ abstract class HttpTestCase extends TestCase
      * @param array<string, string> $campos
      * @param array<string, array{name: string, type: string, content: string}> $arquivos
      *
-     * @return array{status: int, location: string, cookie: string, body: string}
+     * @return array{status: int, location: string, contentType: string, cookie: string, body: string}
      */
     protected function request(string $metodo, string $caminho, array $campos = [], array $arquivos = [], string $cookie = ''): array
     {
@@ -103,6 +103,7 @@ abstract class HttpTestCase extends TestCase
 
         $status = 0;
         $location = '';
+        $contentType = '';
         $novoCookie = '';
 
         foreach ($http_response_header ?? [] as $linha) {
@@ -114,6 +115,10 @@ abstract class HttpTestCase extends TestCase
                 $location = trim(substr($linha, 9));
             }
 
+            if (stripos($linha, 'Content-Type:') === 0) {
+                $contentType = trim(substr($linha, 13));
+            }
+
             if (stripos($linha, 'Set-Cookie:') === 0 && str_contains($linha, 'obsyrium_session=')) {
                 $novoCookie = trim(explode(';', trim(substr($linha, 11)))[0]);
             }
@@ -122,6 +127,7 @@ abstract class HttpTestCase extends TestCase
         return [
             'status' => $status,
             'location' => $location,
+            'contentType' => $contentType,
             'cookie' => $novoCookie !== '' ? $novoCookie : $cookie,
             'body' => (string) $corpo,
         ];
