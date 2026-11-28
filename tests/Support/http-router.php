@@ -40,6 +40,29 @@ $propriedade->setAccessible(true);
 
 $valores = $propriedade->getValue();
 $valores['DB_DATABASE'] = $teste;
+
+/*
+ * E-mail nunca sai para a internet nos testes HTTP. Com TEST_SMTP_PORT, o
+ * envio vai para o SMTP local do teste; sem ele, o SMTP fica incompleto e o
+ * MailService falha antes de qualquer conexão.
+ */
+$smtp = getenv('TEST_SMTP_PORT');
+
+if ($smtp !== false && $smtp !== '') {
+    $valores['MAIL_HOST'] = '127.0.0.1';
+    $valores['MAIL_PORT'] = (string) (int) $smtp;
+    $valores['MAIL_ENCRYPTION'] = 'none';
+    $valores['MAIL_USERNAME'] = 'teste@obsyrium.test';
+    $valores['MAIL_PASSWORD'] = 'segredo';
+    $valores['MAIL_FROM_ADDRESS'] = 'no-reply@obsyrium.test';
+    $valores['MAIL_FROM_NAME'] = 'Obsyrium Store';
+} else {
+    $valores['MAIL_HOST'] = '';
+    $valores['MAIL_USERNAME'] = '';
+    $valores['MAIL_PASSWORD'] = '';
+    $valores['MAIL_FROM_ADDRESS'] = '';
+}
+
 $propriedade->setValue(null, $valores);
 
 require dirname(__DIR__, 2) . '/public/index.php';
