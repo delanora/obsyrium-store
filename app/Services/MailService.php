@@ -17,6 +17,10 @@ use Throwable;
  * um mapa pronto para os testes enviarem a um SMTP falso na máquina. Falha de
  * envio vira `RuntimeException` com mensagem genérica: o detalhe do servidor
  * fica no `storage/logs/app.log`, nunca na tela do cliente.
+ *
+ * Os avisos transacionais (conta criada, pedido recebido, pagamento aprovado e
+ * pedido enviado) compartilham a moldura `resources/views/emails/layout.php` e
+ * o resumo de pedido em `emails/partials/order-summary.php`.
  */
 final class MailService
 {
@@ -95,21 +99,22 @@ final class MailService
     }
 
     /**
-     * E-mail de redefinição: HTML desenhado em `resources/views/emails` e uma
-     * versão em texto para quem lê o e-mail sem HTML.
+     * Link de redefinição de senha, válido por `PASSWORD_RESET_TTL_MINUTES`.
      */
     public function sendPasswordReset(string $to, string $name, string $link, int $validityMinutes): void
     {
-        // O emblema e o rodapé do e-mail apontam para o domínio oficial da
-        // loja, o mesmo `APP_URL` que monta o link de redefinição.
-        $baseUrl = rtrim((string) Env::get('APP_URL', ''), '/');
-
-        $html = $this->render('password-reset', [
-            'nome' => $name,
-            'link' => $link,
-            'validade' => $validityMinutes,
-            'baseUrl' => $baseUrl,
-        ]);
+        $html = $this->renderEmail(
+            'password-reset',
+            [
+                'nome' => $name,
+                'link' => $link,
+                'validade' => $validityMinutes,
+            ],
+            'Use o link para criar uma senha nova na Obsyrium Store.',
+            'Minha conta',
+            'Redefinir sua senha',
+            'Você recebeu este e-mail porque alguém pediu a redefinição de senha desta conta.'
+        );
 
         $texto = sprintf(
             "Olá, %s.\n\nRecebemos um pedido para redefinir a senha da sua conta na Obsyrium Store.\n\n"
@@ -125,11 +130,172 @@ final class MailService
     }
 
     /**
+     * Confirmação de cadastro. A conta já nasce conectada, então o e-mail é um
+     * "bem-vindo" com o caminho para o catálogo e para Minha conta.
+     */
+    public function sendAccountCreated(string $to, string $name): void
+    {
+        $site = $this->baseUrl();
+
+        $html = $this->renderEmail(
+            'account-created',
+            [
+                'nome' => $name,
+                'email' => $to,
+            ],
+            'Sua conta na Obsyrium Store está pronta.',
+            'Bem-vindo',
+            'Sua conta está pronta',
+            'Você recebeu este e-mail porque uma conta foi criada com este endereço na Obsyrium Store.'
+        );
+
+        $texto = sprintf(
+            "Olá, %s.\n\nSua conta na Obsyrium Store foi criada. O endereço %s é o seu acesso daqui em diante.\n\n"
+            . "Minha conta: %s/conta\nCatálogo: %s/catalogo\n\n"
+            . "Não reconhece este cadastro? Responda este e-mail e falamos com você.\n",
+            $name,
+            $to,
+            $site,
+            $site
+        );
+
+        $this->send($to, $name, 'Bem-vindo à Obsyrium Store', $html, $texto);
+    }
+
+    /**
+     * Pedido recebido: confirma itens, valores e entrega, ainda aguardando
+     * pagamento.
+     *
+     * @param array<string, mixed> $order pedido no formato de `OrderService`
+     */
+    public function sendOrderPlaced(string $to, string $name, array $order): void
+    {
+        $dados = $this->orderViewData($order);
+        $site = $this->baseUrl();
+
+        $html = $this->renderEmail(
+            'order-placed',
+            $dados,
+            sprintf('Recebemos seu pedido %s.', $dados['numero']),
+            'Pedido ' . $dados['numero'],
+            'Pedido recebido',
+            'Você recebeu este e-mail porque fez um pedido na Obsyrium Store.'
+        );
+
+        $texto = sprintf(
+            "Olá, %s.\n\nRecebemos seu pedido %s e ele está aguardando pagamento.\n\n%s\n"
+            . "Acompanhe o pedido: %s/conta/compras\n\n"
+            . "O pagamento é combinado direto com a loja. Quando for aprovado, você recebe outro aviso por e-mail.\n",
+            $name,
+            $dados['numero'],
+            $this->orderTextSummary($dados),
+            $site
+        );
+
+        $this->send(
+            $to,
+            $name,
+            sprintf('Pedido %s recebido — Obsyrium Store', $dados['numero']),
+            $html,
+            $texto
+        );
+    }
+
+    /**
+     * Pagamento aprovado: o pedido entrou na separação.
+     *
+     * @param array<string, mixed> $order pedido no formato de `OrderService`
+     */
+    public function sendOrderPaid(string $to, string $name, array $order): void
+    {
+        $dados = $this->orderViewData($order);
+        $site = $this->baseUrl();
+
+        $html = $this->renderEmail(
+            'order-paid',
+            $dados,
+            sprintf('O pagamento do pedido %s foi aprovado.', $dados['numero']),
+            'Pedido ' . $dados['numero'],
+            'Pagamento aprovado',
+            'Você recebeu este e-mail porque o pagamento do seu pedido foi confirmado na Obsyrium Store.'
+        );
+
+        $texto = sprintf(
+            "Olá, %s.\n\nO pagamento do pedido %s foi aprovado. Já estamos separando as suas peças.\n\n%s\n"
+            . "Ver pedido: %s/conta/compras\n\n"
+            . "O próximo aviso chega quando o pedido sair para entrega, com o código de rastreio.\n",
+            $name,
+            $dados['numero'],
+            $this->orderTextSummary($dados),
+            $site
+        );
+
+        $this->send(
+            $to,
+            $name,
+            sprintf('Pagamento aprovado — pedido %s — Obsyrium Store', $dados['numero']),
+            $html,
+            $texto
+        );
+    }
+
+    /**
+     * Pedido enviado: leva o código de rastreio quando o painel já o salvou.
+     *
+     * @param array<string, mixed> $order pedido no formato de `OrderService`
+     */
+    public function sendOrderShipped(string $to, string $name, array $order): void
+    {
+        $dados = $this->orderViewData($order);
+        $site = $this->baseUrl();
+
+        $html = $this->renderEmail(
+            'order-shipped',
+            $dados,
+            sprintf('O pedido %s saiu da loja.', $dados['numero']),
+            'Pedido ' . $dados['numero'],
+            'Pedido a caminho',
+            'Você recebeu este e-mail porque o seu pedido saiu da Obsyrium Store.'
+        );
+
+        $rastreio = $dados['rastreio'] !== ''
+            ? "Código de rastreio: {$dados['rastreio']}\n\n"
+            : "O código de rastreio aparece em Minha conta assim que a transportadora o informar.\n\n";
+
+        $texto = sprintf(
+            "Olá, %s.\n\nO pedido %s saiu da loja e está a caminho.\n\n%s%s\n"
+            . "Acompanhe o pedido: %s/conta/compras\n",
+            $name,
+            $dados['numero'],
+            $rastreio,
+            $this->orderTextSummary($dados),
+            $site
+        );
+
+        $this->send(
+            $to,
+            $name,
+            sprintf('Pedido %s enviado — Obsyrium Store', $dados['numero']),
+            $html,
+            $texto
+        );
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function settings(): array
     {
         return $this->config ?? MailConfig::smtp();
+    }
+
+    /**
+     * Endereço oficial da loja: é dele que saem o emblema, os botões e o
+     * rodapé de todos os e-mails.
+     */
+    private function baseUrl(): string
+    {
+        return rtrim((string) Env::get('APP_URL', ''), '/');
     }
 
     /**
@@ -141,6 +307,84 @@ final class MailService
             && trim((string) ($config['username'] ?? '')) !== ''
             && (string) ($config['password'] ?? '') !== ''
             && filter_var((string) ($config['from_address'] ?? ''), FILTER_VALIDATE_EMAIL) !== false;
+    }
+
+    /**
+     * Só os campos que os templates usam, já formatados por `OrderService`.
+     *
+     * @param array<string, mixed> $order
+     *
+     * @return array<string, mixed>
+     */
+    private function orderViewData(array $order): array
+    {
+        return [
+            'numero' => (string) ($order['number'] ?? ''),
+            'itens' => is_array($order['items'] ?? null) ? $order['items'] : [],
+            'subtotal' => (string) ($order['subtotal'] ?? ''),
+            'frete' => (string) ($order['shipping'] ?? ''),
+            'total' => (string) ($order['total'] ?? ''),
+            'entrega' => (string) ($order['shipping_label'] ?? ''),
+            'rastreio' => (string) ($order['tracking_code'] ?? ''),
+        ];
+    }
+
+    /**
+     * Versão em texto do resumo, para quem lê o e-mail sem HTML.
+     *
+     * @param array<string, mixed> $dados
+     */
+    private function orderTextSummary(array $dados): string
+    {
+        $linhas = [];
+
+        foreach ((array) $dados['itens'] as $item) {
+            $linhas[] = sprintf(
+                '- %dx %s (Tamanho %s) — %s',
+                (int) ($item['quantity'] ?? 0),
+                (string) ($item['name'] ?? ''),
+                (string) ($item['size'] ?? ''),
+                (string) ($item['line_total'] ?? '')
+            );
+        }
+
+        $linhas[] = '';
+        $linhas[] = 'Subtotal: ' . (string) $dados['subtotal'];
+        $linhas[] = 'Entrega: ' . (string) $dados['frete'];
+        $linhas[] = 'Total: ' . (string) $dados['total'];
+
+        if ((string) $dados['entrega'] !== '') {
+            $linhas[] = '';
+            $linhas[] = 'Entrega: ' . (string) $dados['entrega'];
+        }
+
+        return implode("\n", $linhas) . "\n";
+    }
+
+    /**
+     * Corpo do e-mail cercado pela moldura comum. O `$content` é o HTML das
+     * linhas do card, produzido pela view específica.
+     *
+     * @param array<string, mixed> $dados
+     */
+    private function renderEmail(
+        string $view,
+        array $dados,
+        string $preheader,
+        string $eyebrow,
+        string $title,
+        string $footerNote
+    ): string {
+        $baseUrl = $this->baseUrl();
+
+        return $this->render('layout', [
+            'content' => $this->render($view, $dados + ['baseUrl' => $baseUrl]),
+            'preheader' => $preheader,
+            'eyebrow' => $eyebrow,
+            'title' => $title,
+            'footerNote' => $footerNote,
+            'baseUrl' => $baseUrl,
+        ]);
     }
 
     /**

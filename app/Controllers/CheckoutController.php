@@ -9,11 +9,15 @@ use App\Repositories\AddressRepository;
 use App\Repositories\UserRepository;
 use App\Services\AccountService;
 use App\Services\CartService;
+use App\Services\MailService;
 use App\Services\OrderService;
 use App\Services\ShippingService;
+use App\Support\AfterResponse;
+use App\Support\Auth;
 use App\Support\Csrf;
 use App\Support\Price;
 use App\Support\Session;
+use Throwable;
 
 /**
  * Finalização da compra.
@@ -52,7 +56,41 @@ final class CheckoutController
             $this->redirect('/checkout');
         }
 
+        AfterResponse::run(function () use ($pedido): void {
+            $this->sendOrderEmail($pedido['number']);
+        });
+
         $this->redirect('/pedido/' . $pedido['number'] . '/confirmacao');
+    }
+
+    /**
+     * Aviso de pedido recebido. Roda depois do commit: o pedido já está
+     * gravado, e uma falha de SMTP não pode desfazer a compra.
+     */
+    private function sendOrderEmail(string $number): void
+    {
+        $usuario = Auth::user();
+
+        if ($usuario === null) {
+            return;
+        }
+
+        try {
+            $pedido = (new OrderService(Connection::get()))
+                ->orderForUser((int) $usuario['id'], $number);
+
+            if ($pedido === null) {
+                return;
+            }
+
+            (new MailService())->sendOrderPlaced(
+                (string) $usuario['email'],
+                (string) $usuario['name'],
+                $pedido
+            );
+        } catch (Throwable $erro) {
+            error_log(sprintf('[mail] pedido %s sem aviso ao cliente: %s', $number, $erro->getMessage()));
+        }
     }
 
     /**

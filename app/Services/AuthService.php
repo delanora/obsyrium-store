@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Repositories\UserRepository;
+use App\Support\AfterResponse;
 use App\Support\Auth;
 use App\Support\Cpf;
 use App\Support\Crypto;
 use App\Support\Password;
 use App\Support\Session;
 use PDOException;
+use Throwable;
 
 /**
  * Cadastro, login e sessão do cliente. Valida os dados, cifra CPF e telefone
@@ -23,7 +25,8 @@ final class AuthService
 
     public function __construct(
         private readonly UserRepository $users,
-        private readonly LoginThrottle $throttle
+        private readonly LoginThrottle $throttle,
+        private readonly ?MailService $mail = null
     ) {
     }
 
@@ -93,6 +96,20 @@ final class AuthService
         }
 
         Session::login($id);
+
+        // A conta já está criada: o aviso de boas-vindas sai depois da
+        // resposta, e uma falha de SMTP não atrasa nem desfaz o cadastro.
+        if ($this->mail !== null && $this->mail->isConfigured()) {
+            $mail = $this->mail;
+
+            AfterResponse::run(static function () use ($mail, $email, $nome): void {
+                try {
+                    $mail->sendAccountCreated($email, $nome);
+                } catch (Throwable) {
+                    // Já registrado pelo MailService.
+                }
+            });
+        }
 
         return [];
     }

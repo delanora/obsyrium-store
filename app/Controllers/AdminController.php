@@ -13,6 +13,7 @@ use App\Services\ContactService;
 use App\Services\DashboardService;
 use App\Services\HomeHeroService;
 use App\Services\LoginThrottle;
+use App\Services\MailService;
 use App\Services\MelhorEnvioService;
 use App\Services\OrderService;
 use App\Services\PageService;
@@ -20,11 +21,13 @@ use App\Services\ProductAdminService;
 use App\Services\ShippingService;
 use App\Services\SizeGuideService;
 use App\Services\StockService;
+use App\Support\AfterResponse;
 use App\Support\Auth;
 use App\Support\Cep;
 use App\Support\Csrf;
 use App\Support\Session;
 use Config\Env;
+use Throwable;
 
 /**
  * Painel da administração: login, dashboard, pedidos e estoque.
@@ -257,9 +260,45 @@ final class AdminController
                 $numero,
                 mb_strtolower(OrderService::statusLabel($novoStatus))
             ));
+
+            AfterResponse::run(function () use ($numero, $novoStatus): void {
+                $this->notifyCustomer($numero, $novoStatus);
+            });
         }
 
         $this->redirect('/admin/pedidos/' . rawurlencode($numero));
+    }
+
+    /**
+     * Avisa o cliente nas duas mudanças que ele precisa saber: pagamento
+     * aprovado e pedido enviado. Roda depois do commit e nunca derruba a
+     * mudança de situação: falha de SMTP só aparece no log.
+     */
+    private function notifyCustomer(string $number, string $status): void
+    {
+        if (!in_array($status, ['pago', 'enviado'], true)) {
+            return;
+        }
+
+        try {
+            $pedido = (new OrderService(Connection::get()))->adminOrder($number);
+
+            if ($pedido === null || !isset($pedido['customer']['email'])) {
+                return;
+            }
+
+            $mail = new MailService();
+            $email = (string) $pedido['customer']['email'];
+            $nome = (string) $pedido['customer']['name'];
+
+            if ($status === 'pago') {
+                $mail->sendOrderPaid($email, $nome, $pedido);
+            } else {
+                $mail->sendOrderShipped($email, $nome, $pedido);
+            }
+        } catch (Throwable $erro) {
+            error_log(sprintf('[mail] pedido %s sem aviso de %s: %s', $number, $status, $erro->getMessage()));
+        }
     }
 
     public function stock(): void

@@ -10,6 +10,7 @@ use App\Services\LoginThrottle;
 use App\Repositories\UserRepository;
 use App\Services\AuthService;
 use App\Services\CartService;
+use App\Services\MailService;
 use App\Support\Csrf;
 use App\Support\Session;
 
@@ -120,7 +121,8 @@ final class AuthController
     private function service(): AuthService    {
         return new AuthService(
             new UserRepository(Connection::get()),
-            new LoginThrottle(new LoginAttemptRepository(Connection::get()))
+            new LoginThrottle(new LoginAttemptRepository(Connection::get())),
+            new MailService()
         );
     }
 
