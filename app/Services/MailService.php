@@ -19,7 +19,7 @@ use Throwable;
  * fica no `storage/logs/app.log`, nunca na tela do cliente.
  *
  * Os avisos transacionais (conta criada, pedido recebido, pagamento aprovado,
- * pedido enviado e pedido cancelado) compartilham a moldura
+ * pedido enviado, pedido cancelado e pedido entregue) compartilham a moldura
  * `resources/views/emails/layout.php` e o resumo de pedido em
  * `emails/partials/order-summary.php`.
  */
@@ -329,6 +329,45 @@ final class MailService
             $to,
             $name,
             sprintf('Pedido %s cancelado — Obsyrium Store', $dados['numero']),
+            $html,
+            $texto
+        );
+    }
+
+    /**
+     * Pedido entregue: fecha o ciclo. O rastreio já foi no aviso de envio, então
+     * aqui a mensagem é só a confirmação e o caminho para falar com a loja.
+     *
+     * @param array<string, mixed> $order pedido no formato de `OrderService`
+     */
+    public function sendOrderDelivered(string $to, string $name, array $order): void
+    {
+        $dados = $this->orderViewData($order);
+        $site = $this->baseUrl();
+
+        $html = $this->renderEmail(
+            'order-delivered',
+            $dados,
+            sprintf('O pedido %s foi entregue.', $dados['numero']),
+            'Pedido ' . $dados['numero'],
+            'Pedido entregue',
+            'Você recebeu este e-mail porque o seu pedido foi entregue pela Obsyrium Store.'
+        );
+
+        $texto = sprintf(
+            "Olá, %s.\n\nO pedido %s foi entregue. Esperamos que as peças tenham chegado como você imaginava.\n\n%s\n"
+            . "Ver pedido: %s/conta/compras\n\n"
+            . "Alguma peça não chegou como esperado? Responda este e-mail e resolvemos com você.\n",
+            $name,
+            $dados['numero'],
+            $this->orderTextSummary($dados),
+            $site
+        );
+
+        $this->send(
+            $to,
+            $name,
+            sprintf('Pedido %s entregue — Obsyrium Store', $dados['numero']),
             $html,
             $texto
         );

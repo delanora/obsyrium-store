@@ -270,13 +270,14 @@ final class AdminController
     }
 
     /**
-     * Avisa o cliente nas três mudanças que ele precisa saber: pagamento
-     * aprovado, pedido enviado e pedido cancelado. Roda depois do commit e
-     * nunca derruba a mudança de situação: falha de SMTP só aparece no log.
+     * Avisa o cliente nas quatro mudanças que ele precisa saber: pagamento
+     * aprovado, pedido enviado, pedido cancelado e pedido entregue. Roda depois
+     * do commit e nunca derruba a mudança de situação: falha de SMTP só aparece
+     * no log.
      */
     private function notifyCustomer(string $number, string $status): void
     {
-        if (!in_array($status, ['pago', 'enviado', 'cancelado'], true)) {
+        if (!in_array($status, ['pago', 'enviado', 'cancelado', 'entregue'], true)) {
             return;
         }
 
@@ -301,6 +302,8 @@ final class AdminController
                     OrderService::cancelReasonFromHistory($pedido),
                     true
                 );
+            } elseif ($status === 'entregue') {
+                $mail->sendOrderDelivered($email, $nome, $pedido);
             } else {
                 $mail->sendOrderShipped($email, $nome, $pedido);
             }
