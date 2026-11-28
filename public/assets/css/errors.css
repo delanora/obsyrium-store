@@ -1,0 +1,130 @@
+/*
+ * Páginas de erro (403, 404, 500).
+ *
+ * Mesma identidade escura e dourada da loja, em uma tela focada: marca no topo,
+ * número grande, uma frase e o caminho de volta. Sem cabeçalho completo, sem
+ * carrinho, sem consulta ao banco.
+ */
+
+.error-page {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    background-image:
+        radial-gradient(ellipse at 50% -20%, rgb(201 160 99 / 12%), transparent 60%),
+        linear-gradient(180deg, var(--color-bg), var(--color-bg-alt) 65%, var(--color-bg));
+}
+
+.error-page__bar {
+    display: flex;
+    justify-content: center;
+    padding: var(--space-5) var(--gutter);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.error-page__brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--color-text);
+    font-family: var(--font-display);
+    font-size: var(--font-size-sm);
+    letter-spacing: var(--letter-spacing-display);
+    text-transform: uppercase;
+    text-decoration: none;
+}
+
+.error-page__brand img {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--radius-circle);
+}
+
+.error-page__main {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    padding: clamp(3rem, 9vw, 6rem) var(--gutter);
+}
+
+.error-card {
+    width: min(36rem, 100%);
+    text-align: center;
+}
+
+.error-card__code {
+    margin: 0;
+    color: var(--color-accent);
+    font-family: var(--font-display);
+    font-size: clamp(4.5rem, 18vw, 8rem);
+    font-weight: var(--font-weight-display);
+    line-height: 0.9;
+    letter-spacing: var(--letter-spacing-display);
+    text-shadow: 0 0 40px rgb(201 160 99 / 18%);
+}
+
+.error-card__eyebrow {
+    margin: var(--space-3) 0 0;
+    color: var(--color-text-subtle);
+    font-family: var(--font-display-condensed);
+    font-size: var(--font-size-xs);
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+}
+
+.error-card__title {
+    margin: var(--space-2) 0 0;
+    font-family: var(--font-display);
+    font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.25rem);
+    font-weight: var(--font-weight-display);
+    letter-spacing: var(--letter-spacing-caps);
+    line-height: var(--line-height-tight);
+}
+
+.error-card__rule {
+    width: 3.5rem;
+    height: 1px;
+    margin: var(--space-4) auto;
+    background-image: var(--gradient-accent);
+}
+
+.error-card__text {
+    max-width: 30rem;
+    margin: 0 auto;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-base);
+    line-height: var(--line-height-base);
+}
+
+.error-card__hint {
+    margin: var(--space-2) 0 0;
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-base);
+}
+
+.error-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    justify-content: center;
+    margin-top: var(--space-6);
+}
+
+.error-page__footer {
+    padding: var(--space-4) var(--gutter) var(--space-6);
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-xs);
+    letter-spacing: 0.04em;
+    text-align: center;
+}
+
+.error-page__footer p {
+    margin: 0;
+}
+
+@media (max-width: 40rem) {
+    .error-card__actions .button {
+        width: 100%;
+    }
+}

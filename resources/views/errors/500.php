@@ -1,12 +1,16 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>Erro interno — Obsyrium Store</title>
-</head>
-<body>
-	<h1>Erro interno</h1>
-	<p>Não foi possível concluir a solicitação. Tente novamente mais tarde.</p>
-</body>
-</html>
+<?php
+
+declare(strict_types=1);
+
+/*
+ * 500: falha inesperada. O detalhe técnico fica no log; a tela diz apenas o
+ * necessário e oferece a vitrine e o contato.
+ */
+
+$errorStatus = 500;
+$errorEyebrow = 'Erro 500';
+$errorTitle = 'Algo saiu do esperado';
+$errorMessage = 'Não foi possível concluir esta página agora. Nada do que você fez foi perdido.';
+$errorHint = 'Tente de novo em alguns instantes. Se continuar, fale com a loja.';
+
+require __DIR__ . '/layout.php';
