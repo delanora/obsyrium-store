@@ -179,6 +179,36 @@ final class AdminController
     }
 
     /**
+     * Lista de separação do pedido: uma folha branca, fora do layout do painel,
+     * com as peças para separar e conferir. O link do detalhe abre em outra aba,
+     * então quem imprime não perde o painel.
+     *
+     * @param array<string, string> $params
+     */
+    public function pickList(array $params): void
+    {
+        $this->admin();
+
+        $pedido = (new OrderService(Connection::get()))->adminOrder((string) ($params['number'] ?? ''));
+
+        if ($pedido === null) {
+            Session::flash('error', 'Pedido não encontrado.');
+            $this->redirect('/admin/pedidos');
+        }
+
+        http_response_code(200);
+        header('Content-Type: text/html; charset=UTF-8');
+
+        $basePath = dirname(__DIR__, 2);
+        $adminPedido = $pedido;
+        $title = 'Lista de separação — ' . (string) $pedido['number'];
+        $content = $basePath . '/resources/views/admin/pick-list.php';
+
+        require $basePath . '/resources/views/layouts/print.php';
+        exit;
+    }
+
+    /**
      * @param array<string, string> $params
      */
     public function order(array $params): void

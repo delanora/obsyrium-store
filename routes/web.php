@@ -80,6 +80,7 @@ return static function (Router $router): void {
     $router->post('/admin/logout', [AdminController::class, 'logout']);
     $router->get('/admin/pedidos', [AdminController::class, 'orders']);
     $router->get('/admin/pedidos/exportar', [AdminController::class, 'exportOrders']);
+    $router->get('/admin/pedidos/{number}/separacao', [AdminController::class, 'pickList']);
     $router->get('/admin/pedidos/{number}', [AdminController::class, 'order']);
     $router->post('/admin/pedidos/{number}/status', [AdminController::class, 'changeStatus']);
     $router->post('/admin/pedidos/{number}/rastreio', [AdminController::class, 'saveTracking']);

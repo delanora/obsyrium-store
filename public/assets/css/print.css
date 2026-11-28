@@ -1,0 +1,208 @@
+/*
+ * Folha de impressão do painel.
+ *
+ * Clara de propósito: papel branco, texto escuro, sem o fundo preto da loja.
+ * Medidas em milímetros para o resultado no papel não depender do zoom da
+ * tela, e uma margem de página própria no `@page`.
+ */
+
+:root {
+    color-scheme: light;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+@page {
+    size: A4;
+    margin: 14mm;
+}
+
+body {
+    margin: 0;
+    padding: 14mm;
+    background-color: #ffffff;
+    color: #14110c;
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    font-size: 11pt;
+    line-height: 1.45;
+}
+
+.sheet {
+    max-width: 182mm;
+    margin: 0 auto;
+}
+
+.sheet__head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6mm;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding-bottom: 5mm;
+    border-bottom: 1.2pt solid #14110c;
+}
+
+.sheet__brand {
+    margin: 0;
+    font-size: 10pt;
+    font-weight: 600;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+}
+
+.sheet__heading {
+    text-align: right;
+}
+
+.sheet__kicker {
+    margin: 0 0 1mm;
+    color: #6b6152;
+    font-size: 8pt;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+}
+
+.sheet__title {
+    margin: 0 0 1.5mm;
+    font-size: 20pt;
+    letter-spacing: 0.04em;
+}
+
+.sheet__meta {
+    margin: 0;
+    color: #4a4133;
+    font-size: 9.5pt;
+}
+
+.sheet__block {
+    margin-top: 7mm;
+}
+
+.sheet__label {
+    margin: 0 0 1mm;
+    color: #6b6152;
+    font-size: 8pt;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+}
+
+.sheet__address {
+    margin: 0;
+    font-size: 10.5pt;
+}
+
+.sheet-table {
+    width: 100%;
+    margin-top: 7mm;
+    border-collapse: collapse;
+    font-size: 10.5pt;
+}
+
+.sheet-table th {
+    padding: 2mm;
+    border-bottom: 1pt solid #14110c;
+    font-size: 8pt;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-align: left;
+    text-transform: uppercase;
+}
+
+.sheet-table td {
+    padding: 2.8mm 2mm;
+    border-bottom: 0.5pt solid #c9c2b4;
+    vertical-align: top;
+}
+
+.sheet-table tfoot td {
+    padding-top: 2.5mm;
+    border-bottom: 0;
+    border-top: 1pt solid #14110c;
+    font-weight: 600;
+}
+
+.sheet-table th:first-child,
+.sheet-table td:first-child {
+    width: 8mm;
+    padding-left: 0;
+}
+
+.sheet-table__sku {
+    color: #4a4133;
+    font-size: 9pt;
+    white-space: nowrap;
+}
+
+.sheet-table__qty {
+    width: 14mm;
+    padding-right: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Quadradinho para riscar com caneta na conferência da peça. */
+.sheet-check {
+    display: inline-block;
+    width: 4mm;
+    height: 4mm;
+    border: 0.8pt solid #14110c;
+}
+
+.sheet__sign {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4mm 8mm;
+    margin-top: 12mm;
+    font-size: 9.5pt;
+}
+
+.sheet__line {
+    flex: 1 1 50mm;
+    margin: 0;
+    padding-bottom: 5mm;
+    border-bottom: 0.6pt dotted #6b6152;
+    color: #4a4133;
+}
+
+.sheet__hint {
+    margin-top: 8mm;
+    padding: 3mm 4mm;
+    background-color: #f2eee5;
+    color: #4a4133;
+    font-size: 8.5pt;
+}
+
+.sheet-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media print {
+    body {
+        padding: 0;
+    }
+
+    .sheet__hint {
+        display: none;
+    }
+
+    .sheet-table tr {
+        break-inside: avoid;
+    }
+}
+
+@media (max-width: 30rem) {
+    body {
+        padding: 8mm;
+    }
+
+    .sheet__heading {
+        text-align: left;
+    }
+}

@@ -1271,6 +1271,13 @@
     margin: 0;
 }
 
+/* Fora do cabeçalho em grade (o detalhe do pedido, por exemplo), o bloco de
+   ações fica colado à esquerda como o resto do texto. */
+.admin-head > .admin-head__actions {
+    align-self: flex-start;
+    justify-self: start;
+}
+
 /* Em tela estreita os botões descem para baixo do texto. */
 @media (max-width: 60em) {
     .admin-head--row {

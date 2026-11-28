@@ -1029,6 +1029,7 @@ final class OrderService
                     product_name,
                     product_slug,
                     variant_size,
+                    sku,
                     quantity,
                     unit_price_cents,
                     line_total_cents
@@ -1046,6 +1047,7 @@ final class OrderService
                 'name' => (string) $linha['product_name'],
                 'slug' => (string) $linha['product_slug'],
                 'size' => (string) $linha['variant_size'],
+                'sku' => (string) $linha['sku'],
                 'quantity' => (int) $linha['quantity'],
                 'price' => Price::format((int) $linha['unit_price_cents']),
                 'price_cents' => (int) $linha['unit_price_cents'],
