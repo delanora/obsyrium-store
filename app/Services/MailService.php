@@ -18,9 +18,10 @@ use Throwable;
  * envio vira `RuntimeException` com mensagem genérica: o detalhe do servidor
  * fica no `storage/logs/app.log`, nunca na tela do cliente.
  *
- * Os avisos transacionais (conta criada, pedido recebido, pagamento aprovado e
- * pedido enviado) compartilham a moldura `resources/views/emails/layout.php` e
- * o resumo de pedido em `emails/partials/order-summary.php`.
+ * Os avisos transacionais (conta criada, pedido recebido, pagamento aprovado,
+ * pedido enviado e pedido cancelado) compartilham a moldura
+ * `resources/views/emails/layout.php` e o resumo de pedido em
+ * `emails/partials/order-summary.php`.
  */
 final class MailService
 {
@@ -276,6 +277,58 @@ final class MailService
             $to,
             $name,
             sprintf('Pedido %s enviado — Obsyrium Store', $dados['numero']),
+            $html,
+            $texto
+        );
+    }
+
+    /**
+     * Pedido cancelado, pelo cliente ou pela loja. O motivo é o mesmo que ficou
+     * gravado no histórico do pedido, e `$byStore` só muda a frase de apoio:
+     * quem cancelou no painel pode ter recebido pagamento antes.
+     *
+     * @param array<string, mixed> $order pedido no formato de `OrderService`
+     */
+    public function sendOrderCancelled(
+        string $to,
+        string $name,
+        array $order,
+        string $reason,
+        bool $byStore = false
+    ): void {
+        $dados = $this->orderViewData($order);
+        $motivo = trim($reason);
+        $site = $this->baseUrl();
+
+        $html = $this->renderEmail(
+            'order-cancelled',
+            $dados + ['motivo' => $motivo, 'pelaLoja' => $byStore],
+            sprintf('O pedido %s foi cancelado.', $dados['numero']),
+            'Pedido ' . $dados['numero'],
+            'Pedido cancelado',
+            'Você recebeu este e-mail porque um pedido da sua conta foi cancelado na Obsyrium Store.'
+        );
+
+        $texto = sprintf(
+            "Olá, %s.\n\nO pedido %s foi cancelado%s. As peças voltaram ao estoque.\n\n"
+            . "%s%s\n"
+            . "Ver seus pedidos: %s/conta/compras\n\n"
+            . "%s\n",
+            $name,
+            $dados['numero'],
+            $byStore ? ' pela loja' : '',
+            $motivo !== '' ? "Motivo registrado: {$motivo}\n\n" : '',
+            $this->orderTextSummary($dados),
+            $site,
+            $byStore
+                ? 'Se o pagamento já tinha sido combinado, responda este e-mail para acertarmos a devolução.'
+                : 'Nenhuma cobrança será feita por este pedido.'
+        );
+
+        $this->send(
+            $to,
+            $name,
+            sprintf('Pedido %s cancelado — Obsyrium Store', $dados['numero']),
             $html,
             $texto
         );

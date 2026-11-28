@@ -11,11 +11,14 @@ use App\Repositories\LoginAttemptRepository;
 use App\Repositories\UserRepository;
 use App\Services\AccountService;
 use App\Services\LoginThrottle;
+use App\Services\MailService;
 use App\Services\OrderService;
 use App\Services\PrivacyService;
+use App\Support\AfterResponse;
 use App\Support\Auth;
 use App\Support\Csrf;
 use App\Support\Session;
+use Throwable;
 
 /**
  * Área do cliente: perfil, endereços e compras.
@@ -296,11 +299,49 @@ final class AccountController
             $erro ?? 'Pedido cancelado. As peças voltaram ao estoque e o motivo ficou no histórico.'
         );
 
+        if ($erro === null) {
+            $this->notifyCancellation($numero);
+        }
+
         // De volta ao próprio pedido: o cliente vê a situação nova e o motivo
         // registrado ali mesmo. Sem número válido, a lista é o destino seguro.
         $this->redirect($erro === null && $numero !== ''
             ? '/conta/compras/' . rawurlencode($numero)
             : '/conta/compras');
+    }
+
+    /**
+     * Aviso de cancelamento feito pelo próprio cliente. Roda depois da
+     * resposta, já com o pedido cancelado no banco: o e-mail repete o motivo
+     * que o serviço gravou no histórico. Falha de SMTP só entra no log.
+     */
+    private function notifyCancellation(string $numero): void
+    {
+        AfterResponse::run(function () use ($numero): void {
+            try {
+                // O cancelamento já foi autorizado por `cancelForUser`, que
+                // confere o dono do pedido; aqui só se lê o retrato completo,
+                // com cliente e histórico, para montar a mensagem.
+                $pedido = (new OrderService(Connection::get()))->adminOrder($numero);
+
+                if ($pedido === null || !isset($pedido['customer']['email'])) {
+                    return;
+                }
+
+                (new MailService())->sendOrderCancelled(
+                    (string) $pedido['customer']['email'],
+                    (string) $pedido['customer']['name'],
+                    $pedido,
+                    OrderService::cancelReasonFromHistory($pedido)
+                );
+            } catch (Throwable $erro) {
+                error_log(sprintf(
+                    '[mail] pedido %s sem aviso de cancelamento: %s',
+                    $numero,
+                    $erro->getMessage()
+                ));
+            }
+        });
     }
 
     /**

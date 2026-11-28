@@ -820,6 +820,29 @@ final class OrderService
     }
 
     /**
+     * Motivo do cancelamento que ficou no histórico: a última linha que levou
+     * o pedido para Cancelado e trouxe texto. Serve ao aviso por e-mail, que
+     * repete o motivo registrado em vez de pedir que alguém digite de novo.
+     * Devolve '' quando o histórico não tem a linha (não deveria acontecer).
+     *
+     * @param array<string, mixed> $order pedido no formato de `adminOrder()`
+     */
+    public static function cancelReasonFromHistory(array $order): string
+    {
+        $motivo = '';
+
+        foreach ((array) ($order['history'] ?? []) as $evento) {
+            if ((string) ($evento['to'] ?? '') === self::STATUS_LABELS['cancelado']
+                && (string) ($evento['reason'] ?? '') !== ''
+            ) {
+                $motivo = (string) $evento['reason'];
+            }
+        }
+
+        return $motivo;
+    }
+
+    /**
      * Grava uma linha do histórico. Roda dentro da transação que acabou de
      * mudar a situação, para o histórico não contar mudança que não aconteceu.
      */
