@@ -82,6 +82,7 @@ $voltar = ['aba' => $aba, 'ordem' => $ordem, 'direcao' => $direcao, 'pagina' => 
 	</div>
 
 	<p class="admin-head__actions">
+		<a class="admin-link-button" href="/admin/estoque/movimentacoes">Histórico</a>
 		<a class="admin-link-button" href="/admin/estoque/novo">Novo modelo</a>
 		<a class="admin-link-button" href="/admin/categorias">Categorias</a>
 	</p>

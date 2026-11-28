@@ -1001,6 +1001,50 @@
     outline-offset: var(--focus-ring-offset);
 }
 
+.stock-history__delta {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.stock-history__delta--in {
+    color: var(--color-success);
+}
+
+.stock-history__delta--out {
+    color: var(--color-danger);
+}
+
+.stock-history__reason {
+    max-width: 26rem;
+}
+
+.stock-history__order {
+    color: var(--color-accent);
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.stock-history__order:hover {
+    text-decoration: underline;
+}
+
+.admin-status--mov-venda {
+    border-color: rgb(224 87 74 / 45%);
+    color: var(--color-danger);
+}
+
+.admin-status--mov-cancelamento {
+    border-color: rgb(98 181 122 / 45%);
+    color: var(--color-success);
+}
+
+.admin-status--mov-ajuste {
+    border-color: rgb(201 160 99 / 45%);
+    color: var(--color-accent);
+}
+
 .stock-form__reason {
     width: 9rem;
     min-height: 2.25rem;

@@ -98,6 +98,7 @@ return static function (Router $router): void {
     $router->post('/admin/frete/melhor-envio/desconectar', [AdminController::class, 'disconnectMelhorEnvio']);
     $router->post('/admin/frete/melhor-envio/testar', [AdminController::class, 'testMelhorEnvio']);
     $router->get('/admin/estoque', [AdminController::class, 'stock']);
+    $router->get('/admin/estoque/movimentacoes', [AdminController::class, 'stockMovements']);
     $router->post('/admin/estoque/saldo', [AdminController::class, 'saveStock']);
     $router->post('/admin/estoque/fora-de-linha', [AdminController::class, 'discontinue']);
     $router->post('/admin/estoque/voltar', [AdminController::class, 'restore']);

@@ -26,8 +26,84 @@ final class StockMovementRepository
 
     public const ACTORS = ['loja', 'cliente', 'sistema'];
 
+    public const PER_PAGE = 20;
+
     public function __construct(private readonly PDO $pdo)
     {
+    }
+
+    /**
+     * Histórico do mais novo para o mais antigo, com o produto e o pedido de
+     * cada movimento.
+     *
+     * @return array{
+     *     itens: list<array<string, mixed>>,
+     *     total: int,
+     *     pagina: int,
+     *     paginas: int,
+     *     inicio: int,
+     *     fim: int
+     * }
+     */
+    public function page(int $pagina = 1): array
+    {
+        $total = (int) $this->pdo->query('SELECT COUNT(*) FROM stock_movements')->fetchColumn();
+        $paginas = max(1, (int) ceil($total / self::PER_PAGE));
+        $pagina = max(1, min($pagina, $paginas));
+        $offset = ($pagina - 1) * self::PER_PAGE;
+
+        $consulta = $this->pdo->prepare(
+            'SELECT m.id,
+                    m.type,
+                    m.quantity_delta,
+                    m.balance_after,
+                    m.reason,
+                    m.actor,
+                    m.actor_name,
+                    m.created_at,
+                    o.number AS order_number,
+                    v.size,
+                    v.sku,
+                    p.name AS product
+               FROM stock_movements m
+               INNER JOIN product_variants v ON v.id = m.variant_id
+               INNER JOIN products p ON p.id = v.product_id
+               LEFT JOIN orders o ON o.id = m.order_id
+              ORDER BY m.created_at DESC, m.id DESC
+              LIMIT :limite OFFSET :offset'
+        );
+
+        $consulta->bindValue(':limite', self::PER_PAGE, PDO::PARAM_INT);
+        $consulta->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $consulta->execute();
+
+        $itens = [];
+
+        foreach ($consulta->fetchAll() as $linha) {
+            $itens[] = [
+                'id' => (int) $linha['id'],
+                'product' => (string) $linha['product'],
+                'size' => (string) $linha['size'],
+                'sku' => (string) $linha['sku'],
+                'type' => (string) $linha['type'],
+                'delta' => (int) $linha['quantity_delta'],
+                'balance' => (int) $linha['balance_after'],
+                'reason' => (string) ($linha['reason'] ?? ''),
+                'actor' => (string) $linha['actor'],
+                'actor_name' => (string) ($linha['actor_name'] ?? ''),
+                'order_number' => $linha['order_number'] !== null ? (string) $linha['order_number'] : '',
+                'date' => (string) $linha['created_at'],
+            ];
+        }
+
+        return [
+            'itens' => $itens,
+            'total' => $total,
+            'pagina' => $pagina,
+            'paginas' => $paginas,
+            'inicio' => $total === 0 ? 0 : $offset + 1,
+            'fim' => min($offset + self::PER_PAGE, $total),
+        ];
     }
 
     /**

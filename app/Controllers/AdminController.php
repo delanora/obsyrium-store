@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Database\Connection;
 use App\Repositories\AdminRepository;
 use App\Repositories\LoginAttemptRepository;
+use App\Repositories\StockMovementRepository;
 use App\Services\AdminAuthService;
 use App\Services\CategoryService;
 use App\Services\ContactService;
@@ -326,6 +327,26 @@ final class AdminController
         $this->render('estoque', 'Estoque — Administração Obsyrium', $admin, 'estoque', [
             'estoque' => $estoque,
         ]);
+    }
+
+    /**
+     * Histórico de venda, cancelamento e ajuste manual, do mais novo para o
+     * mais antigo, com quantidade, motivo, responsável e data.
+     */
+    public function stockMovements(): void
+    {
+        $admin = $this->admin();
+
+        $movimentos = (new StockMovementRepository(Connection::get()))
+            ->page((int) ($_GET['pagina'] ?? 1));
+
+        $this->render(
+            'estoque-movimentacoes',
+            'Movimentações de estoque — Administração Obsyrium',
+            $admin,
+            'estoque',
+            ['movimentos' => $movimentos]
+        );
     }
 
     public function saveStock(): void
