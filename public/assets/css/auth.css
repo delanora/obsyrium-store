@@ -443,3 +443,22 @@
     color: inherit;
     text-decoration: none;
 }
+
+/* E-mail que o Google já confirmou: mostrado, não editável. */
+.auth__identity {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-sm);
+    word-break: break-word;
+}
+
+.auth__identity-label {
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-xs);
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+}

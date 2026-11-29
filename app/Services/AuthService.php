@@ -46,6 +46,42 @@ final class AuthService
      */
     public function register(array $entrada, string $ip = ''): array
     {
+        return $this->createAccount($entrada, $ip, null, (string) ($entrada['password'] ?? ''), true);
+    }
+
+    /**
+     * Cadastro de quem voltou do Google sem conta.
+     *
+     * O e-mail veio verificado do provedor e não pode ser trocado na tela: o
+     * que falta é CPF, telefone e o aceite dos termos, dados que o Google não
+     * fornece. A senha nasce aleatória e ninguém a conhece — a entrada é pelo
+     * Google; quem quiser também entrar por e-mail cria a senha pela
+     * recuperação de senha.
+     *
+     * @param array<string, mixed> $entrada
+     * @return array<string, string> erros por campo; vazio quando cadastrou
+     */
+    public function registerFromGoogle(array $entrada, string $email, string $ip = ''): array
+    {
+        return $this->createAccount($entrada, $ip, $email, null, false);
+    }
+
+    /**
+     * Regras comuns aos dois cadastros. `$googleEmail` fixa o endereço quando a
+     * posse já foi provada pelo Google; `$password` nulo gera uma senha
+     * aleatória; `$sendWelcome` evita o e-mail de boas-vindas, que fala de
+     * senha, para quem entrou pelo social.
+     *
+     * @param array<string, mixed> $entrada
+     * @return array<string, string>
+     */
+    private function createAccount(
+        array $entrada,
+        string $ip,
+        ?string $googleEmail,
+        ?string $password,
+        bool $sendWelcome
+    ): array {
         $espera = $this->registrations?->blockedFor($ip);
 
         if ($espera !== null) {
@@ -55,11 +91,11 @@ final class AuthService
         $nome = trim((string) ($entrada['name'] ?? ''));
         $cpf = Cpf::digits((string) ($entrada['cpf'] ?? ''));
         $telefone = Crypto::normalizePhone((string) ($entrada['phone'] ?? ''));
-        $email = mb_strtolower(trim((string) ($entrada['email'] ?? '')));
-        $senha = (string) ($entrada['password'] ?? '');
-        $confirmacao = (string) ($entrada['password_confirmation'] ?? '');
+        $email = mb_strtolower(trim($googleEmail ?? (string) ($entrada['email'] ?? '')));
 
-        $erros = Password::errors($senha, $confirmacao);
+        $erros = $password !== null
+            ? Password::errors($password, (string) ($entrada['password_confirmation'] ?? ''))
+            : [];
 
         if (mb_strlen($nome) < 3) {
             $erros['name'] = 'Informe seu nome completo.';
@@ -100,8 +136,8 @@ final class AuthService
                 'cpf' => $cpf,
                 'phone' => $telefone,
                 'email' => $email,
-                'password' => password_hash($senha, PASSWORD_ARGON2ID),
-            ]);
+                'password' => password_hash($password ?? bin2hex(random_bytes(32)), PASSWORD_ARGON2ID),
+            ], $googleEmail !== null);
         } catch (PDOException $e) {
             if ($e->getCode() === '23000') {
                 return ['email' => self::NEUTRAL_CONFLICT];
@@ -114,7 +150,7 @@ final class AuthService
 
         // A conta já está criada: o aviso de boas-vindas sai depois da
         // resposta, e uma falha de SMTP não atrasa nem desfaz o cadastro.
-        if ($this->mail !== null && $this->mail->isConfigured()) {
+        if ($sendWelcome && $this->mail !== null && $this->mail->isConfigured()) {
             $mail = $this->mail;
 
             AfterResponse::run(static function () use ($mail, $email, $nome): void {

@@ -43,13 +43,17 @@ final class UserRepository
     }
 
     /**
+     * `$emailVerified` marca o endereço como confirmado pelo provedor social:
+     * quem cria a conta pelo Google não recebe um link de confirmação porque o
+     * Google já respondeu por ele.
+     *
      * @param array{name: string, cpf: string, phone: string, email: string, password: string} $dados
      */
-    public function create(array $dados): int
+    public function create(array $dados, bool $emailVerified = false): int
     {
         $consulta = $this->pdo->prepare(
-            'INSERT INTO users (name, cpf_encrypted, cpf_index, email, password, phone_encrypted, terms_accepted_at)
-             VALUES (:name, :cpf, :cpf_index, :email, :password, :phone, NOW())'
+            'INSERT INTO users (name, cpf_encrypted, cpf_index, email, password, phone_encrypted, terms_accepted_at, email_verified_at)
+             VALUES (:name, :cpf, :cpf_index, :email, :password, :phone, NOW(), :verified_at)'
         );
 
         $consulta->bindValue(':name', $dados['name']);
@@ -58,6 +62,13 @@ final class UserRepository
         $consulta->bindValue(':email', $dados['email']);
         $consulta->bindValue(':password', $dados['password']);
         $consulta->bindValue(':phone', Crypto::encrypt($dados['phone'], self::PHONE_CONTEXT));
+
+        if ($emailVerified) {
+            $consulta->bindValue(':verified_at', date('Y-m-d H:i:s'));
+        } else {
+            $consulta->bindValue(':verified_at', null, PDO::PARAM_NULL);
+        }
+
         $consulta->execute();
 
         return (int) $this->pdo->lastInsertId();

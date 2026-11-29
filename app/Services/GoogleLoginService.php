@@ -9,9 +9,10 @@ use App\Repositories\UserRepository;
 /**
  * O que fazer com o e-mail que o Google confirmou.
  *
- * Só entra quem já tem conta na loja: o cadastro exige CPF e telefone, que o
- * Google não fornece, então criar conta pelo login social abriria cliente pela
- * metade. O e-mail é a ponte — a conta precisa existir e estar ativa.
+ * E-mail com conta ativa entra direto. E-mail sem conta não vira cliente pela
+ * metade: o Google não fornece CPF nem telefone, então o callback leva para a
+ * tela que completa esses dados e o aceite dos termos (`GoogleSignupService`).
+ * O e-mail é a ponte — quem já é cliente não precisa repetir o cadastro.
  *
  * Conta anonimizada (LGPD) responde como inexistente: o e-mail já não é dela.
  */

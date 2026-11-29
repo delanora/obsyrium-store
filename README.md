@@ -1122,7 +1122,9 @@ O transporte HTTP usa streams (`file_get_contents` com contexto), como o Melhor 
 Duas regras de segurança:
 
 - **e-mail verificado**: `email_verified` precisa ser verdadeiro; sem isso não há prova de posse do endereço;
-- **conta existente e ativa**: o login não cria conta. O cadastro da loja exige CPF e telefone, que o Google não fornece, então criar pelo social abriria cliente pela metade. Conta inexistente, desativada ou anonimizada (LGPD) recebe mensagem própria e não entra.
+- **conta existente e ativa**: conta desativada ou anonimizada (LGPD) recebe mensagem própria e não entra.
+
+E-mail sem conta não vira cliente pela metade. O callback guarda na sessão o e-mail e o nome que o Google confirmou e leva para `/cadastro/google`, uma tela que pede apenas CPF, telefone e o aceite dos termos. O e-mail não é campo do formulário (qualquer um poderia trocá-lo por um endereço sem prova de posse), a senha nasce aleatória — a entrada dessa conta é pelo Google, e quem quiser também usar senha cria uma pela recuperação de senha —, `email_verified_at` fica preenchido, o carrinho de visitante é mesclado na conta nova e a volta é o `/checkout`. O consentimento pendente vale 30 minutos (`GoogleSignupService`); CPF já usado responde com a mesma mensagem neutra do cadastro por formulário.
 
 ### O que depende de credenciais
 

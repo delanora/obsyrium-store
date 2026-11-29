@@ -77,6 +77,11 @@ return static function (Router $router): void {
 
     $router->get('/cadastro', [AuthController::class, 'showRegister']);
     $router->post('/cadastro', [AuthController::class, 'register']);
+
+    // Conclusão do cadastro pelo Google: só existe depois do consentimento de
+    // um e-mail verificado que ainda não tem conta na loja.
+    $router->get('/cadastro/google', [AuthController::class, 'showGoogleSignup']);
+    $router->post('/cadastro/google', [AuthController::class, 'registerWithGoogle']);
     $router->get('/login', [AuthController::class, 'showLogin']);
     $router->post('/login', [AuthController::class, 'login']);
 

@@ -9,6 +9,7 @@ use App\Repositories\UserRepository;
 use App\Services\CartService;
 use App\Services\GoogleAuthService;
 use App\Services\GoogleLoginService;
+use App\Services\GoogleSignupService;
 use App\Support\Session;
 
 /**
@@ -86,8 +87,15 @@ final class GoogleAuthController
             ->resolve((string) $perfil['email']);
 
         if ($resultado['status'] === GoogleLoginService::UNKNOWN) {
-            Session::flash('error', 'Não encontramos conta com este e-mail. Crie a conta com o formulário.');
-            $this->redirect('/login');
+            // E-mail verificado sem conta: o Google já provou a posse do
+            // endereço, então falta só o que ele não fornece (CPF, telefone e
+            // o aceite dos termos). O e-mail fica na sessão, não na tela.
+            (new GoogleSignupService())->begin(
+                (string) $perfil['email'],
+                (string) ($perfil['name'] ?? '')
+            );
+
+            $this->redirect('/cadastro/google');
         }
 
         if ($resultado['status'] === GoogleLoginService::INACTIVE) {

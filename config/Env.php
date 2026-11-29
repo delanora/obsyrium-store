@@ -11,6 +11,12 @@ use RuntimeException;
  *
  * Formato suportado: KEY=VALOR por linha, comentários iniciados por #,
  * valores opcionalmente entre aspas e comentário no fim da linha.
+ *
+ * Com `$override`, uma leitura seguinte sobrescreve só as chaves presentes no
+ * arquivo, mantendo o resto da configuração. É como os testes escondem
+ * credenciais reais da loja (`tests/env.testing`) sem perder banco e SMTP.
+ * Chave vazia continua caindo para `getenv()`, então o teste pode ligar o
+ * provedor com `putenv()`.
  */
 final class Env
 {
@@ -19,13 +25,13 @@ final class Env
      */
     private static ?array $values = null;
 
-    public static function load(string $file): void
+    public static function load(string $file, bool $override = false): void
     {
-        if (self::$values !== null) {
+        if (self::$values !== null && !$override) {
             return;
         }
 
-        self::$values = [];
+        self::$values ??= [];
 
         if (!is_file($file) || !is_readable($file)) {
             return;

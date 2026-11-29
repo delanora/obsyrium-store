@@ -42,11 +42,13 @@ if ($caminho === '/userinfo') {
         return;
     }
 
+    // O e-mail vem na URL para o mesmo servidor falso servir contas diferentes
+    // (cliente existente, e-mail novo no cadastro) sem reiniciar processo.
     echo json_encode([
         'sub' => '1234567890',
-        'email' => 'cliente@obsyrium.test',
+        'email' => (string) ($_GET['email'] ?? 'cliente@obsyrium.test'),
         'email_verified' => true,
-        'name' => 'Cliente Teste',
+        'name' => (string) ($_GET['name'] ?? 'Cliente Teste'),
     ]);
 
     return;

@@ -19,6 +19,10 @@ use Config\Env;
 
 Env::load(dirname(__DIR__, 2) . '/.env');
 
+// Mesmo isolamento do bootstrap: o servidor de teste não enxerga as
+// credenciais reais do Google, só as que o teste passar por putenv().
+Env::load(dirname(__DIR__, 2) . '/tests/env.testing', true);
+
 $teste = getenv('TEST_DB_DATABASE');
 
 if ($teste === false || $teste === '') {

@@ -9,6 +9,10 @@ use Tests\Support\Database;
 
 Env::load(dirname(__DIR__) . '/.env');
 
+// Esconde credenciais reais da loja: chave vazia aqui volta para getenv(),
+// que é como cada teste liga o Google quando precisa.
+Env::load(dirname(__DIR__) . '/tests/env.testing', true);
+
 // Sessão de CLI: sem cache de headers, para login/logout nos testes não
 // dependerem de resposta HTTP.
 ini_set('session.cache_limiter', '');

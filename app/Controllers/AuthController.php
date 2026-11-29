@@ -13,6 +13,7 @@ use App\Repositories\UserRepository;
 use App\Services\AuthService;
 use App\Services\CartService;
 use App\Services\GoogleAuthService;
+use App\Services\GoogleSignupService;
 use App\Services\MailService;
 use App\Support\Csrf;
 use App\Support\Request;
@@ -27,6 +28,8 @@ final class AuthController
     private const TITLE_REGISTER = 'Criar conta — Obsyrium Store';
     private const TITLE_LOGIN = 'Entrar — Obsyrium Store';
     private const TITLE_GATE = 'Para prosseguir com a compra — Obsyrium Store';
+    private const TITLE_GOOGLE = 'Concluir cadastro — Obsyrium Store';
+    private const GOOGLE_EXPIRED = 'O cadastro com Google expirou. Entre com o Google de novo.';
 
     public function showRegister(): void
     {
@@ -53,6 +56,65 @@ final class AuthController
             $compra ? self::TITLE_GATE : self::TITLE_REGISTER,
             $erros,
             $_POST
+        );
+    }
+
+    /**
+     * Conclusão do cadastro de quem voltou do Google: o e-mail já está
+     * confirmado e não aparece como campo editável.
+     */
+    public function showGoogleSignup(): void
+    {
+        $pendente = (new GoogleSignupService())->pending();
+
+        if ($pendente === null) {
+            Session::flash('error', self::GOOGLE_EXPIRED);
+            $this->redirect('/login');
+        }
+
+        $this->render(
+            'google-register',
+            self::TITLE_GOOGLE,
+            [],
+            ['name' => $pendente['name']],
+            ['googleSignupEmail' => $pendente['email']]
+        );
+    }
+
+    /**
+     * Cria a conta com CPF, telefone e termos, mantendo o carrinho de visitante
+     * e levando direto ao checkout: quem veio do Google estava comprando.
+     */
+    public function registerWithGoogle(): void
+    {
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $pendente = (new GoogleSignupService())->pending();
+
+        if ($pendente === null) {
+            Session::flash('error', self::GOOGLE_EXPIRED);
+            $this->redirect('/login');
+        }
+
+        $erros = $this->service()->registerFromGoogle($_POST, $pendente['email'], Request::ip());
+
+        if ($erros === []) {
+            (new GoogleSignupService())->forget();
+            $aviso = $this->mesclarCarrinho()[1];
+            Session::flash('success', 'Conta criada. Você já está conectado.' . $aviso);
+
+            // Quem veio do Google estava comprando: o checkout é o próximo passo.
+            $this->redirect('/checkout');
+        }
+
+        $this->render(
+            'google-register',
+            self::TITLE_GOOGLE,
+            $erros,
+            $_POST,
+            ['googleSignupEmail' => $pendente['email']]
         );
     }
 
@@ -165,15 +227,23 @@ final class AuthController
     /**
      * @param array<string, string> $erros
      * @param array<string, mixed> $antigo
+     * @param array<string, string> $extras variáveis próprias da view (o e-mail
+     *                                      confirmado pelo Google, por exemplo)
      */
-    private function render(string $view, string $title, array $erros = [], array $antigo = []): void
-    {
+    private function render(
+        string $view,
+        string $title,
+        array $erros = [],
+        array $antigo = [],
+        array $extras = []
+    ): void {
         http_response_code(200);
         header('Content-Type: text/html; charset=UTF-8');
 
         $basePath = dirname(__DIR__, 2);
         $errors = $erros;
         $old = $antigo;
+        $googleSignupEmail = $extras['googleSignupEmail'] ?? '';
         $content = $basePath . '/resources/views/auth/' . $view . '.php';
 
         $metaRobots = 'noindex, follow';
