@@ -147,7 +147,7 @@ final class CategoryService
      *
      * @param array<string, mixed> $dados
      *
-     * @return array{errors: list<string>, values: array<string, string>}
+     * @return array{errors: list<string>, values: array<string, string>, id?: int}
      */
     public function create(array $dados): array
     {
@@ -207,7 +207,7 @@ final class CategoryService
             ':position' => $posicao,
         ]);
 
-        return ['errors' => [], 'values' => $valores];
+        return ['errors' => [], 'values' => $valores, 'id' => (int) $this->pdo->lastInsertId()];
     }
 
     /**

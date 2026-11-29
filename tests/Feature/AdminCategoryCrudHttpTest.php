@@ -44,6 +44,13 @@ final class AdminCategoryCrudHttpTest extends HttpTestCase
         $this->assertNull($linha['parent_id']);
         $this->assertSame(0, (int) $linha['position']);
 
+        $registro = $this->pdo->query('SELECT action, target_type, target_id FROM admin_audit_logs ORDER BY id DESC LIMIT 1')->fetch();
+
+        $this->assertIsArray($registro);
+        $this->assertSame('categoria.criada', (string) $registro['action']);
+        $this->assertSame('categoria', (string) $registro['target_type']);
+        $this->assertSame((int) $linha['id'], (int) $registro['target_id']);
+
         $categorias = $this->page('/admin/categorias', $this->adminCookie);
 
         $this->assertSame('Categoria "Estampas" criada.', $this->flash($categorias['body']));
@@ -129,6 +136,12 @@ final class AdminCategoryCrudHttpTest extends HttpTestCase
 
         $this->assertSame(303, $resposta['status']);
         $this->assertSame('/admin/categorias?categoria=' . $id, $resposta['location']);
+
+        $registro = $this->pdo->query('SELECT action, target_id FROM admin_audit_logs ORDER BY id DESC LIMIT 1')->fetch();
+
+        $this->assertIsArray($registro);
+        $this->assertSame('categoria.editada', (string) $registro['action']);
+        $this->assertSame($id, (int) $registro['target_id']);
 
         $linha = $this->pdo->query('SELECT * FROM categories WHERE id = ' . $id)->fetch();
 

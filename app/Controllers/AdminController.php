@@ -537,6 +537,15 @@ final class AdminController
             return;
         }
 
+        $novoId = (int) ($resultado['id'] ?? 0);
+
+        $this->auditService()->record(
+            'categoria.criada',
+            sprintf('Categoria "%s" criada', (string) ($resultado['values']['name'] ?? '')),
+            'categoria',
+            $novoId > 0 ? $novoId : null
+        );
+
         Session::flash('success', sprintf('Categoria "%s" criada.', (string) ($resultado['values']['name'] ?? '')));
 
         $this->redirect('/admin/categorias');
@@ -563,6 +572,13 @@ final class AdminController
 
             return;
         }
+
+        $this->auditService()->record(
+            'categoria.editada',
+            sprintf('Categoria #%d salva como "%s"', $id, (string) ($resultado['values']['name'] ?? '')),
+            'categoria',
+            $id
+        );
 
         Session::flash('success', sprintf('Categoria "%s" salva.', (string) ($resultado['values']['name'] ?? '')));
 
@@ -619,8 +635,6 @@ final class AdminController
      */
     private function moveCategory(array $params, int $direction): void
     {
-        $this->admin('catalogo.gerir');
-
         if (!$this->csrfOk()) {
             return;
         }
@@ -684,6 +698,8 @@ final class AdminController
             return;
         }
 
+        $this->auditService()->record('conteudo.medidas', 'Guia de medidas atualizado', 'guia', null);
+
         Session::flash('success', 'Guia de medidas salvo.');
 
         $this->redirect('/admin/guia-de-medidas');
@@ -712,6 +728,8 @@ final class AdminController
 
             return;
         }
+
+        $this->auditService()->record('frete.config', 'Tabela de frete salva', 'frete', null);
 
         Session::flash('success', 'Frete salvo.');
 
@@ -817,6 +835,8 @@ final class AdminController
             $this->redirect('/admin/frete');
         }
 
+        $this->auditService()->record('frete.conexao', 'Conta do Melhor Envio conectada', 'frete', null);
+
         Session::flash('success', 'Conta do Melhor Envio conectada. Já dá para testar um CEP.');
 
         $this->redirect('/admin/frete');
@@ -831,6 +851,8 @@ final class AdminController
         }
 
         (new MelhorEnvioService(Connection::get()))->disconnect();
+
+        $this->auditService()->record('frete.conexao', 'Conta do Melhor Envio desconectada', 'frete', null);
 
         Session::flash('success', 'Conta do Melhor Envio desconectada. O frete volta para a tabela por estado.');
 
@@ -922,6 +944,13 @@ final class AdminController
             return;
         }
 
+        $this->auditService()->record(
+            'conteudo.pagina',
+            sprintf('Página #%d salva ("%s")', $id, (string) ($resultado['values']['title'] ?? '')),
+            'pagina',
+            $id
+        );
+
         Session::flash('success', sprintf('Página "%s" salva.', (string) ($resultado['values']['title'] ?? '')));
 
         $this->redirect($this->pageUrl($id));
@@ -942,6 +971,10 @@ final class AdminController
 
         $id = (int) ($params['id'] ?? 0);
         $erro = (new PageService(Connection::get()))->addBlock($id);
+
+        if ($erro === null) {
+            $this->auditService()->record('conteudo.bloco', sprintf('Bloco criado na página #%d', $id), 'pagina', $id);
+        }
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Bloco criado. Escreva o texto e salve.');
 
@@ -971,6 +1004,13 @@ final class AdminController
             return;
         }
 
+        $this->auditService()->record(
+            'conteudo.bloco',
+            sprintf('Bloco #%d da página #%d salvo', $blocoId, $id),
+            'pagina',
+            $id
+        );
+
         Session::flash('success', 'Bloco salvo.');
 
         $this->redirect($this->pageUrl($id));
@@ -988,7 +1028,17 @@ final class AdminController
         }
 
         $id = (int) ($params['id'] ?? 0);
-        $erro = (new PageService(Connection::get()))->removeBlock($id, (int) ($params['block'] ?? 0));
+        $blocoId = (int) ($params['block'] ?? 0);
+        $erro = (new PageService(Connection::get()))->removeBlock($id, $blocoId);
+
+        if ($erro === null) {
+            $this->auditService()->record(
+                'conteudo.bloco',
+                sprintf('Bloco #%d apagado da página #%d', $blocoId, $id),
+                'pagina',
+                $id
+            );
+        }
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Bloco apagado.');
 
@@ -1009,6 +1059,7 @@ final class AdminController
      */
     public function movePageBlockDown(array $params): void
     {
+        $this->admin('conteudo.gerir');
         $this->movePageBlock($params, 1);
     }
 
@@ -1017,8 +1068,6 @@ final class AdminController
      */
     private function movePageBlock(array $params, int $direction): void
     {
-        $this->admin('conteudo.gerir');
-
         if (!$this->csrfOk()) {
             return;
         }
@@ -1062,6 +1111,8 @@ final class AdminController
             return;
         }
 
+        $this->auditService()->record('conteudo.contato', 'Canais de contato atualizados', 'contato', null);
+
         Session::flash('success', 'Canais de contato atualizados.');
 
         $this->redirect('/admin/contato');
@@ -1100,8 +1151,18 @@ final class AdminController
             return;
         }
 
+        $mensagemId = (int) ($_POST['mensagem'] ?? 0);
         $lida = (string) ($_POST['lida'] ?? '1') === '1';
-        $erro = (new ContactService(Connection::get()))->markRead((int) ($_POST['mensagem'] ?? 0), $lida);
+        $erro = (new ContactService(Connection::get()))->markRead($mensagemId, $lida);
+
+        if ($erro === null) {
+            $this->auditService()->record(
+                'mensagens.situacao',
+                sprintf('Mensagem #%d marcada como %s', $mensagemId, $lida ? 'lida' : 'não lida'),
+                'mensagem',
+                $mensagemId
+            );
+        }
 
         Session::flash(
             $erro === null ? 'success' : 'error',
@@ -1119,7 +1180,12 @@ final class AdminController
             return;
         }
 
-        $erro = (new ContactService(Connection::get()))->trash((int) ($_POST['mensagem'] ?? 0));
+        $mensagemId = (int) ($_POST['mensagem'] ?? 0);
+        $erro = (new ContactService(Connection::get()))->trash($mensagemId);
+
+        if ($erro === null) {
+            $this->auditService()->record('mensagens.situacao', sprintf('Mensagem #%d movida para a lixeira', $mensagemId), 'mensagem', $mensagemId);
+        }
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Mensagem movida para a lixeira.');
 
@@ -1134,7 +1200,12 @@ final class AdminController
             return;
         }
 
-        $erro = (new ContactService(Connection::get()))->restore((int) ($_POST['mensagem'] ?? 0));
+        $mensagemId = (int) ($_POST['mensagem'] ?? 0);
+        $erro = (new ContactService(Connection::get()))->restore($mensagemId);
+
+        if ($erro === null) {
+            $this->auditService()->record('mensagens.situacao', sprintf('Mensagem #%d restaurada', $mensagemId), 'mensagem', $mensagemId);
+        }
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Mensagem restaurada.');
 
@@ -1149,7 +1220,12 @@ final class AdminController
             return;
         }
 
-        $erro = (new ContactService(Connection::get()))->destroy((int) ($_POST['mensagem'] ?? 0));
+        $mensagemId = (int) ($_POST['mensagem'] ?? 0);
+        $erro = (new ContactService(Connection::get()))->destroy($mensagemId);
+
+        if ($erro === null) {
+            $this->auditService()->record('mensagens.apagada', sprintf('Mensagem #%d apagada de vez', $mensagemId), 'mensagem', $mensagemId);
+        }
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Mensagem apagada de vez.');
 
@@ -1214,6 +1290,10 @@ final class AdminController
         $arquivo = isset($_FILES['imagem']) && is_array($_FILES['imagem']) ? $_FILES['imagem'] : [];
         $resultado = (new HomeHeroService(Connection::get()))->upload($arquivo);
 
+        if (!isset($resultado['error'])) {
+            $this->auditService()->record('conteudo.hero', 'Foto adicionada ao topo da home', 'hero', null);
+        }
+
         Session::flash(
             isset($resultado['error']) ? 'error' : 'success',
             $resultado['error'] ?? 'Foto adicionada ao topo da loja. Escreva o texto que aparece sobre ela.'
@@ -1235,11 +1315,13 @@ final class AdminController
             return;
         }
 
+        $id = (int) ($params['id'] ?? 0);
         $arquivo = isset($_FILES['imagem']) && is_array($_FILES['imagem']) ? $_FILES['imagem'] : [];
-        $resultado = (new HomeHeroService(Connection::get()))->replaceImage(
-            (int) ($params['id'] ?? 0),
-            $arquivo
-        );
+        $resultado = (new HomeHeroService(Connection::get()))->replaceImage($id, $arquivo);
+
+        if (!isset($resultado['error'])) {
+            $this->auditService()->record('conteudo.hero', sprintf('Foto do slide #%d trocada', $id), 'hero', $id);
+        }
 
         Session::flash(
             isset($resultado['error']) ? 'error' : 'success',
@@ -1260,7 +1342,12 @@ final class AdminController
             return;
         }
 
-        $erro = (new HomeHeroService(Connection::get()))->save((int) ($params['id'] ?? 0), $_POST);
+        $id = (int) ($params['id'] ?? 0);
+        $erro = (new HomeHeroService(Connection::get()))->save($id, $_POST);
+
+        if ($erro === null) {
+            $this->auditService()->record('conteudo.hero', sprintf('Textos do slide #%d salvos', $id), 'hero', $id);
+        }
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Textos da foto salvos.');
 
@@ -1278,7 +1365,12 @@ final class AdminController
             return;
         }
 
-        $erro = (new HomeHeroService(Connection::get()))->remove((int) ($params['id'] ?? 0));
+        $id = (int) ($params['id'] ?? 0);
+        $erro = (new HomeHeroService(Connection::get()))->remove($id);
+
+        if ($erro === null) {
+            $this->auditService()->record('conteudo.hero', sprintf('Slide #%d apagado do topo da home', $id), 'hero', $id);
+        }
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Foto apagada do topo da loja.');
 
@@ -1413,6 +1505,7 @@ final class AdminController
      */
     public function movePhotoDown(array $params): void
     {
+        $this->admin('catalogo.gerir');
         $this->movePhoto($params, 1);
     }
 
@@ -1421,8 +1514,6 @@ final class AdminController
      */
     private function movePhoto(array $params, int $direction): void
     {
-        $this->admin('catalogo.gerir');
-
         if (!$this->csrfOk()) {
             return;
         }
@@ -2183,8 +2274,6 @@ final class AdminController
      */
     private function moveHero(array $params, int $direction): void
     {
-        $this->admin('conteudo.gerir');
-
         if (!$this->csrfOk()) {
             return;
         }

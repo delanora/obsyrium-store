@@ -60,6 +60,10 @@ final class AdminContentHttpTest extends HttpTestCase
             'Termos e condições',
             (string) $this->pdo->query('SELECT title FROM pages WHERE id = ' . $this->paginaId)->fetchColumn()
         );
+        $this->assertSame(
+            'conteudo.pagina',
+            (string) $this->pdo->query('SELECT action FROM admin_audit_logs ORDER BY id DESC LIMIT 1')->fetchColumn()
+        );
 
         $invalido = $this->request('POST', '/admin/paginas/' . $this->paginaId, [
             'title' => 'A',
@@ -94,6 +98,10 @@ final class AdminContentHttpTest extends HttpTestCase
         $this->assertSame(
             'Veja [a política](/termos)',
             (string) $this->pdo->query('SELECT body FROM page_blocks WHERE id = ' . $primeiro)->fetchColumn()
+        );
+        $this->assertSame(
+            'conteudo.bloco',
+            (string) $this->pdo->query('SELECT action FROM admin_audit_logs ORDER BY id DESC LIMIT 1')->fetchColumn()
         );
 
         $this->request('POST', '/admin/paginas/' . $this->paginaId . '/blocos', [
@@ -152,6 +160,10 @@ final class AdminContentHttpTest extends HttpTestCase
 
         $this->assertSame(56, (int) $medida['chest_cm']);
         $this->assertSame(72, (int) $medida['length_cm']);
+        $this->assertSame(
+            'conteudo.medidas',
+            (string) $this->pdo->query('SELECT action FROM admin_audit_logs ORDER BY id DESC LIMIT 1')->fetchColumn()
+        );
 
         $depois = $this->request('GET', '/produto/camiseta-teste-1');
 
@@ -189,6 +201,10 @@ final class AdminContentHttpTest extends HttpTestCase
         $this->assertSame('Título novo', (string) $slide['title']);
         $this->assertSame('/catalogo', (string) $slide['button_href']);
         $this->assertSame(1, (int) $slide['is_active']);
+        $this->assertSame(
+            'conteudo.hero',
+            (string) $this->pdo->query('SELECT action FROM admin_audit_logs ORDER BY id DESC LIMIT 1')->fetchColumn()
+        );
 
         $remocao = $this->request('POST', '/admin/pagina-inicial/' . $id . '/remover', [
             '_token' => $painel['csrf'],

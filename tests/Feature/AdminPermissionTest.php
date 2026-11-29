@@ -162,18 +162,10 @@ final class AdminPermissionTest extends HttpTestCase
      */
     public function testEachActionChecksThePermissionDeclaredInTheMap(): void
     {
-        $fonte = (string) file_get_contents(dirname(__DIR__, 2) . '/app/Controllers/AdminController.php');
-        $partes = preg_split('/\n    public function /', $fonte) ?: [];
         $problemas = [];
 
-        foreach ($partes as $parte) {
-            if (preg_match('/^(\w+)\(/', $parte, $achado) !== 1) {
-                continue;
-            }
-
-            $acao = $achado[1];
-
-            if (in_array($acao, ['showLogin', 'login', 'logout'], true)) {
+        foreach ($this->metodosDoController() as [$visibilidade, $acao, $corpo]) {
+            if ($visibilidade !== 'public' || in_array($acao, ['showLogin', 'login', 'logout'], true)) {
                 continue;
             }
 
@@ -185,14 +177,52 @@ final class AdminPermissionTest extends HttpTestCase
                 continue;
             }
 
-            // Só o começo do método: helper privado que aparece depois, dentro
-            // do mesmo trecho, não pode servir de prova para a ação.
-            if (!str_contains(substr($parte, 0, 1200), "\$this->admin('" . $permissao . "')")) {
+            if (!str_contains($corpo, "\$this->admin('" . $permissao . "')")) {
                 $problemas[] = $acao . ": não chama admin('" . $permissao . "')";
             }
         }
 
         $this->assertSame([], $problemas, implode('; ', $problemas));
+    }
+
+    /**
+     * A conferência fica só na ação, que é quem sabe a capacidade exigida. Um
+     * helper privado repetindo `admin()` esconde de quem lê a ação o que ela
+     * exige e já causou ação sem checagem própria.
+     */
+    public function testPrivateHelpersDoNotRepeatThePermissionCheck(): void
+    {
+        $problemas = [];
+
+        foreach ($this->metodosDoController() as [$visibilidade, $acao, $corpo]) {
+            if ($visibilidade === 'private' && str_contains($corpo, '$this->admin(')) {
+                $problemas[] = $acao;
+            }
+        }
+
+        $this->assertSame([], $problemas, 'Helpers privados conferindo permissão: ' . implode(', ', $problemas));
+    }
+
+    /**
+     * Divide o controller em métodos, cada um com a visibilidade, o nome e o
+     * corpo — o corpo termina onde começa o método seguinte.
+     *
+     * @return list<array{0: string, 1: string, 2: string}>
+     */
+    private function metodosDoController(): array
+    {
+        $fonte = (string) file_get_contents(dirname(__DIR__, 2) . '/app/Controllers/AdminController.php');
+        $metodos = [];
+
+        foreach (preg_split('/(?=\n    (?:public|private) function )/', $fonte) ?: [] as $trecho) {
+            if (preg_match('/^\n    (public|private) function (\w+)\(/', $trecho, $achado) !== 1) {
+                continue;
+            }
+
+            $metodos[] = [$achado[1], $achado[2], $trecho];
+        }
+
+        return $metodos;
     }
 
     private function tokenFrom(string $caminho): string
