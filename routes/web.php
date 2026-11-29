@@ -8,6 +8,7 @@ use App\Controllers\AuthController;
 use App\Controllers\CartController;
 use App\Controllers\CatalogController;
 use App\Controllers\CheckoutController;
+use App\Controllers\GoogleAuthController;
 use App\Controllers\HomeController;
 use App\Controllers\PageController;
 use App\Controllers\PasswordResetController;
@@ -78,6 +79,10 @@ return static function (Router $router): void {
     $router->post('/cadastro', [AuthController::class, 'register']);
     $router->get('/login', [AuthController::class, 'showLogin']);
     $router->post('/login', [AuthController::class, 'login']);
+
+    // Login com Google (OAuth): só funciona com as credenciais configuradas.
+    $router->get('/login/google', [GoogleAuthController::class, 'start']);
+    $router->get('/login/google/callback', [GoogleAuthController::class, 'callback']);
     $router->post('/logout', [AuthController::class, 'logout']);
 
     $router->get('/esqueci-a-senha', [PasswordResetController::class, 'showRequest']);

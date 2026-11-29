@@ -434,3 +434,12 @@
     height: 1px;
     background-color: var(--color-border);
 }
+
+/* O botão do Google vira link quando o OAuth está configurado. */
+.auth a.auth__social-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: inherit;
+    text-decoration: none;
+}

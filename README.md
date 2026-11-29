@@ -988,7 +988,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (345 testes, 3.854 asserções)**:
+- **Cobertura atual (356 testes, 3.937 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
   - **Conta**: perfil com telefone normalizado e telefone apagado, recusa de nome/telefone inválidos, troca de e-mail com senha atual e unicidade, troca de senha com senha atual e recusa de repetir a antiga, primeiro endereço principal, posse do endereço em edição/remoção, troca do principal e promoção de outro ao remover o principal. Pela HTTP, `/conta`, `/conta/compras` e `/conta/enderecos` sem sessão caem em `/login`; exclusão e exportação sem CSRF ou com token errado respondem 403 sem alterar conta, endereço ou carrinho; exportação com CSRF entrega o JSON sem o hash da senha.
@@ -1032,6 +1032,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Dados da loja e etiqueta**: validação de CEP, UF, CNPJ/CPF e campos obrigatórios; tela do painel salvando com auditoria `loja.dados` e recusando operador; etiqueta com remetente, destinatário, peças e rastreio, 404 para pedido inexistente e `no-store`.
 - **Troca de senha do painel**: senha atual exigida, régua de senha (8 caracteres e confirmação), recusa de senha igual à antiga, sessão girada no sucesso, auditoria `conta.senha` e CSRF obrigatório; operador troca a própria senha; cinco erros de senha atual no par conta + IP travam o formulário por 15 minutos, mesmo com a senha certa.
 - **Cupons**: porcentagem e valor fixo calculados sobre o subtotal, mínimo de compra, janela de datas, limite de usos contado por pedido, primeira compra, código sem diferenciar maiúsculas, aplicação/remoção no checkout, pedido com desconto e redenção gravados, cupom vencido derrubado ao abrir a página, painel com cadastro, uso por cupom e ativar/desativar, permissão só de administrador, auditoria, CSRF e bloqueio depois de oito códigos errados (o código certo também é recusado no bloqueio).
+- **Login com Google**: URL de autorização com `state`, `redirect_uri` e escopo; troca de código e leitura de perfil com transporte simulado; recusa de e-mail não verificado, de resposta HTTP com erro e de loja sem credenciais; conta só entra se existir, estiver ativa e não anonimizada; redirecionamento com `state`, callback sem código, `state` de uso único e botão desligado sem credenciais.
 - **Avaliações**: nota de 1 a 5 e comentário de 10 a 1000 caracteres, exigência de compra não cancelada, uma avaliação por cliente por peça, envio logado com CSRF, avaliação pendente escondida da página, aprovação/recusa no painel com auditoria, média e lista só com aprovadas, primeiro nome como autor, operador moderando e visitante sem formulário.
 - **Clientes no painel**: lista com busca, pedidos e total gasto; ficha com CPF e telefone mascarados (`***.***.***-25`, `(11) *****-8888`) sem o documento cru na página, endereço decifrado e pedidos; desativar mantendo a conta e reativar; cada mudança deixando linha na auditoria.
 - **Equipe e auditoria**: criação de acesso com papel e senha em hash, validação de nome, e-mail e senha, e-mail repetido recusado; troca de papel de outra pessoa registrada; ninguém desativa ou rebaixa a própria conta; auditoria listando e filtrando as ações com autor e IP.
@@ -1109,4 +1110,26 @@ Só cliente logado avalia, e só quem já comprou a peça: `ReviewService::hasPu
 A nota vai de 1 a 5 e o comentário de 10 a 1000 caracteres. Cada cliente avalia a mesma peça uma vez (chave única em `product_reviews`), então a média não sobe por repetição. Toda avaliação nasce **pendente**: a página do produto lista só as aprovadas, com média e primeiro nome do autor; o comentário completo e o e-mail ficam no painel.
 
 A moderação vive em `/admin/avaliacoes` (capacidade `avaliacoes.gerir`, administrador e operador), com abas por situação e contagem. Aprovar publica na vitrine e recusar mantém o registro fora dela; as duas decisões viram `avaliacao.aprovada` e `avaliacao.recusada` na auditoria.
+
+## 47. Login com Google
+
+O fluxo usa **authorization code**. `/login/google` gera um `state` de 64 caracteres hexadecimais, guarda na sessão com o destino (`/checkout` quando veio da porta do checkout), e manda o visitante para `accounts.google.com`. O callback confere o `state` em `hash_equals`, apaga antes de decidir (uso único), trata `error=access_denied` como cancelamento e só então troca o código por token e busca o perfil.
+
+Duas regras de segurança:
+
+- **e-mail verificado**: `email_verified` precisa ser verdadeiro; sem isso não há prova de posse do endereço;
+- **conta existente e ativa**: o login não cria conta. O cadastro da loja exige CPF e telefone, que o Google não fornece, então criar pelo social abriria cliente pela metade. Conta inexistente, desativada ou anonimizada (LGPD) recebe mensagem própria e não entra.
+
+### O que depende de credenciais
+
+Sem `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` o botão continua desabilitado com o aviso "em breve" e as duas rotas respondem “Login com Google ainda não está configurado nesta loja.” — nada quebra. Para ligar, no Google Cloud:
+
+1. criar um projeto e configurar a tela de consentimento (externo, escopos `email` e `profile`);
+2. criar um cliente OAuth do tipo **Aplicativo da Web**;
+3. cadastrar as URIs de redirecionamento autorizadas: `http://localhost/login/google/callback` para desenvolvimento e `https://SEU-DOMINIO/login/google/callback` para produção (uma por ambiente, exatas);
+4. copiar as duas chaves para o `.env` do servidor e limpar o cache de configuração.
+
+Se `APP_URL` não for o endereço pelo qual o navegador acessa a loja, defina `GOOGLE_REDIRECT_URI` explicitamente. `GOOGLE_TOKEN_URL` e `GOOGLE_USERINFO_URL` existem só para apontar a um proxy; deixe vazias.
+
+**Não testado com o Google de verdade**: a suíte cobre a montagem da URL, a troca de código com transporte simulado, as recusas e as guardas de sessão. O ida-e-volta real (consentimento, callback com `code` válido, login efetivo) só pode ser conferido depois das credenciais.
 

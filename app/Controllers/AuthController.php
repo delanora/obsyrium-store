@@ -12,6 +12,7 @@ use App\Services\RegistrationThrottle;
 use App\Repositories\UserRepository;
 use App\Services\AuthService;
 use App\Services\CartService;
+use App\Services\GoogleAuthService;
 use App\Services\MailService;
 use App\Support\Csrf;
 use App\Support\Request;
@@ -162,6 +163,9 @@ final class AuthController
         $content = $basePath . '/resources/views/auth/' . $view . '.php';
 
         $metaRobots = 'noindex, follow';
+
+        // O bloco social só vira link quando o OAuth está configurado na loja.
+        $googleLoginEnabled = GoogleAuthService::configured();
 
         require $basePath . '/resources/views/layouts/site.php';
     }

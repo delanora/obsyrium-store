@@ -40,6 +40,7 @@ $camposAbertos = array_diff(array_keys($errors), ['credentials']) !== [];
 				<?php
 				$socialSuffix = '-gate-login';
 				$socialCompact = true;
+				$socialCheckout = true;
 				require __DIR__ . '/../partials/social-login.php';
 				?>
 
@@ -68,6 +69,7 @@ $camposAbertos = array_diff(array_keys($errors), ['credentials']) !== [];
 				<?php
 				$socialSuffix = '-gate-register';
 				$socialCompact = true;
+				$socialCheckout = true;
 				require __DIR__ . '/../partials/social-login.php';
 				?>
 
