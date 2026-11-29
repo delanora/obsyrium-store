@@ -65,7 +65,7 @@ $entregas = array_filter([
 		</p>
 	</section>
 
-	<table class="sheet-table">
+	<table class="sheet-table sheet-table--pick">
 		<thead>
 			<tr>
 				<th scope="col"><span class="sheet-visually-hidden">Conferido</span></th>

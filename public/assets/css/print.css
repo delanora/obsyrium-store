@@ -123,8 +123,10 @@ body {
     font-weight: 600;
 }
 
-.sheet-table th:first-child,
-.sheet-table td:first-child {
+/* Só a lista de separação tem a coluna do quadradinho de conferência; na
+ * etiqueta a primeira coluna é o nome da peça e precisa de espaço. */
+.sheet-table--pick th:first-child,
+.sheet-table--pick td:first-child {
     width: 8mm;
     padding-left: 0;
 }
