@@ -13,6 +13,9 @@ declare(strict_types=1);
  */
 
 $pedidoConfirmado = $confirmacaoPedido;
+
+// O cartão compartilhado lê `$pedido`; a confirmação entrega `$confirmacaoPedido`.
+$pedido = $pedidoConfirmado;
 ?>
 <section class="confirm">
 	<div class="container confirm__inner">

@@ -17,6 +17,9 @@ use App\Support\Csrf;
 
 $pedidoAberto = true;
 $campoMotivo = 'motivo-cancelamento-' . preg_replace('/\D+/', '', (string) $contaPedido['number']);
+
+// O cartão compartilhado lê `$pedido`; a área do cliente entrega `$contaPedido`.
+$pedido = $contaPedido;
 ?>
 <section class="account">
 	<div class="container account__inner">
