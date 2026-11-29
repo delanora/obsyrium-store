@@ -29,6 +29,11 @@ final class SecurityHeadersHttpTest extends HttpTestCase
         $this->assertStringContainsString("script-src 'self'", $cabecalhos['content-security-policy']);
         $this->assertStringContainsString("frame-ancestors 'none'", $cabecalhos['content-security-policy']);
         $this->assertStringNotContainsString('unsafe-inline', $cabecalhos['content-security-policy']);
+        $this->assertStringContainsString(
+            "connect-src 'self' https://brasilapi.com.br",
+            $cabecalhos['content-security-policy'],
+            'O autopreenchimento de CEP precisa da BrasilAPI liberada em connect-src.'
+        );
 
         $this->assertSame('nosniff', $cabecalhos['x-content-type-options'] ?? '');
         $this->assertSame('DENY', $cabecalhos['x-frame-options'] ?? '');

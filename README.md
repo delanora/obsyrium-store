@@ -281,7 +281,7 @@ Controllers devem permanecer pequenos. Regras de negócio não devem ser duplica
 - A sessão usa cookie `HttpOnly` e `SameSite=Lax` (`Secure` sob HTTPS) e o identificador é regenerado no login com `session_regenerate_id(true)`. `session.use_strict_mode` está ligado: identificador que o servidor não emitiu é descartado, então um id inventado no cookie não abre sessão.
 - A sessão expira por inatividade (2 h) e por vida máxima (12 h). Passado o prazo, o conteúdo é descartado e o identificador é trocado — nada da sessão vencida sobrevive. O relógio reinicia no login.
 - Sob HTTPS o cookie se chama `__Host-obsyrium_session`: o prefixo `__Host-` só é aceito pelo navegador com `Secure`, `Path=/` e sem `Domain`, o que impede um subdomínio de escrever o cookie da loja.
-- Toda resposta sai com `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` e `Cross-Origin-Opener-Policy`, inclusive as páginas de erro; `Strict-Transport-Security` só vai quando a requisição já é HTTPS. A política de conteúdo não permite script embutido — os dois scripts que viviam no HTML foram para `public/assets/js/boot.js` e `checkout.js`.
+- Toda resposta sai com `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` e `Cross-Origin-Opener-Policy`, inclusive as páginas de erro; `Strict-Transport-Security` só vai quando a requisição já é HTTPS. A política de conteúdo não permite script embutido — os dois scripts que viviam no HTML foram para `public/assets/js/boot.js` e `checkout.js` — e libera em `connect-src` apenas a BrasilAPI, usada pelo autopreenchimento de CEP do formulário de endereço.
 - A cifra amarra cada campo ao seu contexto (`users.cpf`, `users.phone`, `addresses.street`, `orders.address.recipient`, `settings.secret`) por AAD: o texto cifrado de um campo não abre em outro. Gravações anteriores à mudança continuam legíveis pela leitura sem contexto.
 - CPF e telefone só são decifrados onde aparecem: a leitura de sessão e a do login não os abrem; a tela "Meus dados" e a exportação da LGPD pedem a ficha completa.
 - Campos cifrados que precisam de unicidade ou busca (o CPF) recebem um índice cego (HMAC-SHA256) no lugar do valor em texto puro.
@@ -318,6 +318,7 @@ O que a loja guarda, para quê e por quanto tempo. Tudo abaixo é o comportament
 | Mensagens de contato e ideias | `contact_messages` | Atendimento | Ficam até a lixeira/exclusão manual no painel |
 | Tokens do Melhor Envio | `settings` | Cotação de frete | Cifrados; desconectar apaga |
 | Logs | `storage/logs/app.log` | Diagnóstico | Sem senha, token ou dado de cartão; rotação ainda pendente |
+| Backups | `storage/backups/` | Recuperação do banco | Contêm os mesmos dados pessoais; retenção de 14 dias pelo script. Guardar fora do servidor ainda está pendente |
 
 A exportação da LGPD entrega conta, endereços e pedidos em JSON, e a exclusão não apaga a linha do cliente: ela anonimiza, porque o pedido precisa continuar existindo como registro comercial.
 
@@ -344,7 +345,10 @@ Regras mínimas:
 - Não executar alterações manuais em produção sem registrar a migration correspondente.
 - O diretório `database/migrations/` guarda um arquivo por mudança de schema, nomeado `AAAA_MM_DD_NNNNNN_descricao.php`. Cada arquivo devolve um `callable(PDO)` que executa o DDL.
 - `php database/migrate.php` aplica as pendentes e registra o nome na tabela `migrations`; `php database/migrate.php --status` mostra o estado de cada arquivo. Atalhos: `composer db:migrate` e `composer db:seed`.
-- `php database/seed.php` popula dados de demonstração (2 categorias, 8 estampas, 5 tamanhos por peça, estoque e imagem). Ele limpa as tabelas da vitrine antes de inserir e recusa rodar com `APP_ENV=production`.
+- `php database/seed.php` popula dados de demonstração (2 categorias, 8 estampas, 5 tamanhos por peça, estoque e imagem). Ele limpa as tabelas da vitrine antes de inserir e só roda com `APP_ENV=local` ou `development` — sem `APP_ENV` declarado, para.
+- `php database/backup.php` (ou `composer db:backup`) gera `storage/backups/<banco>_<data>.sql.gz` com `mysqldump`, entregando as credenciais por um arquivo temporário de permissão 600 (a senha não passa pela linha de comando) e mantendo os 7 arquivos mais novos (`--keep=N` muda o limite, `--output=DIR` muda o destino).
+- `php database/restore.php ARQUIVO.sql[.gz] [--database=NOME] [--force]` restaura um backup e recusa o banco da loja — ou um nome que não termine em `_test`/`_restore` — sem `--force`, porque restaurar apaga as tabelas existentes. Ao final confere que o banco abre e conta as tabelas.
+- **Rotina na VM**: o cron do `root` roda `php database/backup.php --keep=14` todos os dias às 3h15 e registra a saída em `storage/logs/backup.log`. Antes de uma migration, gere um backup à mão (`php database/backup.php`) e ensaie o restore num banco de ensaio.
 - Tabelas atuais: `categories`, `products`, `product_variants`, `stock`, `stock_movements`, `product_images`, `users`, `addresses`, `carts`, `cart_items`, `login_attempts` e `migrations`.
 - `carts` guarda um carrinho aberto por cliente (chave única em `user_id`) e `cart_items` um item por variação, com a quantidade. O preço não é copiado para o carrinho: o total é sempre lido de `products.price_cents`, e é o pedido que guarda o preço praticado no fechamento.
 - `login_attempts` guarda só as falhas de login: o e-mail entra como índice cego (HMAC) e o IP em texto puro, porque é a chave do bloqueio por origem. Registros com mais de 24 horas são apagados a cada nova falha.
@@ -371,7 +375,8 @@ A suíte cobre autenticação, autorização, cálculo de valores, estoque, pedi
 - Arquivos `.env`, código-fonte, logs e diretórios internos não devem ser acessíveis diretamente pela web.
 - Utilizar usuário de sistema dedicado para a aplicação.
 - Conceder permissões mínimas necessárias.
-- Manter backups do banco de dados e dos arquivos persistentes.
+- Manter backups do banco de dados e dos arquivos persistentes. Na VM, o cron diário do usuário de deploy chama `database/backup.php`; os arquivos ficam em `storage/backups/` e a retenção padrão guarda os 14 mais recentes.
+- Ensaie o restore antes de confiar no backup: `php database/restore.php <arquivo> --database=obsyrium_store_restore` cria/restaura um banco de ensaio, e o teste automatizado faz o mesmo ciclo (dump, esvaziar, restaurar) contra o banco descartável.
 - Manter `APP_DEBUG` desligado em produção: com ele desligado, o trace do log não carrega argumentos de função (`zend.exception_ignore_args`).
 - Manter `AllowOverride` restrito ao `public/`: o `.htaccess` de roteamento só é necessário ali; nas demais pastas, `AllowOverride None` evita que um arquivo enviado passe a valer como configuração.
 - Registrar procedimento de rollback para deploys e migrations.
@@ -888,7 +893,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (247 testes, 2.320 asserções)**:
+- **Cobertura atual (250 testes, 2.347 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
   - **Conta**: perfil com telefone normalizado e telefone apagado, recusa de nome/telefone inválidos, troca de e-mail com senha atual e unicidade, troca de senha com senha atual e recusa de repetir a antiga, primeiro endereço principal, posse do endereço em edição/remoção, troca do principal e promoção de outro ao remover o principal. Pela HTTP, `/conta`, `/conta/compras` e `/conta/enderecos` sem sessão caem em `/login`; exclusão e exportação sem CSRF ou com token errado respondem 403 sem alterar conta, endereço ou carrinho; exportação com CSRF entrega o JSON sem o hash da senha.
@@ -923,6 +928,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **AfterResponse**: em processo separado, a tarefa roda depois do corpo (o `corpo` sai antes e o arquivo é gravado depois) e uma tarefa que lança exceção não muda a resposta nem o código de saída, deixando o registro no log.
 - **CRUD de produtos (HTTP)**: cadastro com nome, endereço, cor, material, peso, preços, subcategoria, tamanhos, saldo por tamanho e foto no mesmo POST — preço em centavos, SKU `SLUG-TAMANHO`, vínculo de categoria, arquivo no disco e aviso de modelo criado; validações de nome, endereço, cor, material, peso, preço, saldo e categoria devolvendo o formulário sem gravar; endereço de outro produto recusado; foto falsa mantém o modelo e avisa; edição trocando campos, tirando da loja e movendo a categoria; subcategoria como raiz e filha de outra mãe recusadas; rotas exigindo sessão e CSRF.
 - **CRUD de categorias (HTTP)**: raiz e subcategoria com slug automático e posição; nome curto, slug repetido, subcategoria sem mãe e neta recusados; edição renomeando (muda o slug), escondendo da loja e recusando categoria dentro dela mesma ou que tem filhas; subir/descer entre irmãs; exclusão só de categoria vazia, com bloqueio por subcategoria e por produto; sessão e CSRF exigidos.
-- **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`).
+- **Backup e restauro**: dump do banco de teste, banco esvaziado e restore devolvendo cliente, endereço, produto, preço e estoque; retenção deixando só o número configurado de arquivos; restore recusando o banco da loja sem `--force`.
+- **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`) e dos binários `mysqldump` e `mysql` para o teste de backup.
 - **Antes do push**: o hook versionado `.githooks/pre-push` roda `php -l` em todo PHP versionado e depois `composer test` contra `obsyrium_store_test`; qualquer falha aborta o push. Ative uma vez por clone com `git config core.hooksPath .githooks` (já ativo no servidor). O hook exige `vendor/bin/phpunit` instalado (`composer install`, sem `--no-dev`). Em produção operada como root, ele define `COMPOSER_ALLOW_SUPERUSER=1` só para o Composer. Para testar sem enviar nada: `git hook run pre-push`.
 - **Limite**: não há CI; a verificação automática acontece no push local e depende do hook estar ativado no clone.

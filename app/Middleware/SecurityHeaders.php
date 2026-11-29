@@ -15,12 +15,16 @@ use App\Support\Request;
  * `checkout.js`). Blocos `application/ld+json` e `application/json` não são
  * executados e continuam valendo como dados.
  *
+ * `connect-src` abre uma única origem externa: a BrasilAPI, usada só pelo
+ * autopreenchimento de CEP do formulário de endereço. Todo o resto do
+ * JavaScript fala com o próprio site.
+ *
  * HSTS só vai quando a requisição já chegou por HTTPS: anunciar HSTS numa
  * resposta HTTP comum não tem efeito e atrapalharia o ambiente local.
  */
 final class SecurityHeaders
 {
-    public const CONTENT_SECURITY_POLICY = "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'";
+    public const CONTENT_SECURITY_POLICY = "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://brasilapi.com.br";
 
     public function send(): void
     {

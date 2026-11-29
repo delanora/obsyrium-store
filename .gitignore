@@ -27,3 +27,5 @@ Thumbs.db
 
 # Cache do PHPUnit
 .phpunit.cache/
+/storage/backups/*
+!/storage/backups/.gitkeep

@@ -30,7 +30,9 @@
     "scripts": {
         "test": "@php vendor/bin/phpunit",
         "db:migrate": "php database/migrate.php",
-        "db:seed": "php database/seed.php"
+        "db:seed": "php database/seed.php",
+        "db:backup": "php database/backup.php",
+        "db:restore": "php database/restore.php"
     },
     "config": {
         "sort-packages": true
