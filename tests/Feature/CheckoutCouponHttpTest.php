@@ -1,0 +1,184 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Services\CouponService;
+use Tests\Support\Fixtures;
+use Tests\Support\HttpTestCase;
+
+/**
+ * Cupom de desconto no checkout: aplicar, recusar, remover e fechar o pedido.
+ *
+ * O desconto que vale é o que o servidor calcula no fechamento; a tela só
+ * mostra a prévia. Cada pedido com cupom deixa uma linha em
+ * `coupon_redemptions`, que é o que alimenta o limite de usos.
+ */
+final class CheckoutCouponHttpTest extends HttpTestCase
+{
+    public function testCouponIsAppliedAndShownInTheSummary(): void
+    {
+        [, $endereco] = $this->scenario();
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $aplicado = $this->request('POST', '/checkout/cupom', [
+            'code' => 'teste10',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $this->assertSame(303, $aplicado['status']);
+        $this->assertSame('/checkout', $aplicado['location']);
+
+        $pagina = $this->page('/checkout', $aplicado['cookie']);
+
+        $this->assertSame('Cupom TESTE10 aplicado.', $this->flash($pagina['body']));
+        $this->assertStringContainsString('TESTE10', $pagina['body']);
+        $this->assertStringContainsString('9,90', $pagina['body']);
+        $this->assertIsInt($endereco);
+    }
+
+    public function testUnknownCouponIsRefusedAndNothingIsKept(): void
+    {
+        $this->scenario();
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $recusado = $this->request('POST', '/checkout/cupom', [
+            'code' => 'NAOEXISTE',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $this->assertSame(303, $recusado['status']);
+
+        $pagina = $this->page('/checkout', $recusado['cookie']);
+
+        $this->assertSame('Cupom não encontrado. Confira o código.', $this->flash($pagina['body']));
+        $this->assertStringNotContainsString('checkout-discount-value', $pagina['body']);
+    }
+
+    public function testPlaceWithCouponStoresTheDiscountAndTheRedemption(): void
+    {
+        [, $endereco] = $this->scenario();
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $aplicado = $this->request('POST', '/checkout/cupom', [
+            'code' => 'TESTE10',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $checkout = $this->page('/checkout', $aplicado['cookie']);
+
+        $pedido = $this->request('POST', '/checkout', [
+            'address_id' => (string) $endereco,
+            '_token' => $checkout['csrf'],
+        ], [], $aplicado['cookie']);
+
+        $this->assertSame(303, $pedido['status'], $pedido['body']);
+        $this->assertSame(1, preg_match('#^/pedido/(OBS-\d{6})/confirmacao$#', $pedido['location'], $achado));
+
+        $linha = $this->pdo->query('SELECT * FROM orders ORDER BY id LIMIT 1')->fetch();
+
+        $this->assertIsArray($linha);
+        $this->assertSame('TESTE10', (string) $linha['coupon_code']);
+        $this->assertSame(990, (int) $linha['discount_cents']);
+        $this->assertSame(
+            (int) $linha['subtotal_cents'] - 990 + (int) $linha['shipping_cents'],
+            (int) $linha['total_cents']
+        );
+
+        $uso = $this->pdo->query('SELECT coupon_id, user_id FROM coupon_redemptions')->fetch();
+
+        $this->assertIsArray($uso);
+        $this->assertSame((int) $linha['coupon_id'], (int) $uso['coupon_id']);
+
+        $confirmacao = $this->page('/pedido/' . $achado[1] . '/confirmacao', $aplicado['cookie']);
+
+        $this->assertStringContainsString('Desconto (TESTE10)', $confirmacao['body']);
+        $this->assertStringContainsString('− R$ 9,90', $confirmacao['body']);
+    }
+
+    public function testCouponThatStopsBeingValidIsDroppedWhenThePageOpens(): void
+    {
+        $this->scenario();
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $this->request('POST', '/checkout/cupom', [
+            'code' => 'TESTE10',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $this->pdo->exec("UPDATE coupons SET ends_at = '2020-01-01 00:00:00' WHERE code = 'TESTE10'");
+
+        $pagina = $this->page('/checkout', $cookie);
+
+        $this->assertSame('Este cupom expirou.', $this->flash($pagina['body']));
+        $this->assertStringNotContainsString('checkout-discount-value', $pagina['body']);
+    }
+
+    public function testCouponCanBeRemoved(): void
+    {
+        $this->scenario();
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $aplicado = $this->request('POST', '/checkout/cupom', [
+            'code' => 'TESTE10',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $checkout = $this->page('/checkout', $aplicado['cookie']);
+
+        $removido = $this->request('POST', '/checkout/cupom/remover', [
+            '_token' => $checkout['csrf'],
+        ], [], $aplicado['cookie']);
+
+        $this->assertSame(303, $removido['status']);
+
+        $pagina = $this->page('/checkout', $removido['cookie']);
+
+        $this->assertSame('Cupom removido.', $this->flash($pagina['body']));
+        $this->assertStringNotContainsString('checkout-discount-value', $pagina['body']);
+    }
+
+    public function testCouponPostsRequireCsrf(): void
+    {
+        $this->scenario();
+
+        $cookie = $this->loginAsCustomer();
+
+        $aplicar = $this->request('POST', '/checkout/cupom', ['code' => 'TESTE10'], [], $cookie);
+        $remover = $this->request('POST', '/checkout/cupom/remover', [], [], $cookie);
+
+        $this->assertSame(403, $aplicar['status']);
+        $this->assertSame(403, $remover['status']);
+    }
+
+    /**
+     * @return array{0: int, 1: int}
+     */
+    private function scenario(): array
+    {
+        $usuario = Fixtures::user($this->pdo);
+        $endereco = Fixtures::address($this->pdo, $usuario);
+        $variantId = Fixtures::product($this->pdo, 10)['variant_id'];
+
+        Fixtures::cartItem($this->pdo, $usuario, $variantId, 1);
+
+        (new CouponService($this->pdo))->create([
+            'code' => 'TESTE10',
+            'kind' => 'percent',
+            'value' => '10',
+        ]);
+
+        return [$usuario, $endereco];
+    }
+}

@@ -37,6 +37,13 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 				<td colspan="2" style="padding:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#7a6f63;">Subtotal</td>
 				<td align="right" style="padding:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;white-space:nowrap;color:#a89b8b;"><?= $escape($subtotal) ?></td>
 			</tr>
+			<?php if (($desconto ?? '') !== '' && ($desconto ?? '') !== 'R$ 0,00'): ?>
+				<tr>
+					<td colspan="2" style="padding:6px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#7a6f63;">Desconto<?= ($cupom ?? '') !== '' ? ' (' . $escape((string) $cupom) . ')' : '' ?></td>
+					<td align="right" style="padding:6px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;white-space:nowrap;color:#c9a063;">− <?= $escape((string) $desconto) ?></td>
+				</tr>
+			<?php endif; ?>
+
 			<tr>
 				<td colspan="2" style="padding:6px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#7a6f63;">Entrega</td>
 				<td align="right" style="padding:6px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;white-space:nowrap;color:#a89b8b;"><?= $escape($frete) ?></td>

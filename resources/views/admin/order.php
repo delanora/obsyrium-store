@@ -61,6 +61,13 @@ $podeCancelar = array_key_exists('cancelado', $adminPedido['next_statuses']);
 				<dd><?= $escape((string) $adminPedido['subtotal']) ?></dd>
 			</div>
 
+			<?php if ((int) ($adminPedido['discount_cents'] ?? 0) > 0): ?>
+				<div class="admin-totals__row">
+					<dt>Desconto<?= ($adminPedido['coupon_code'] ?? '') !== '' ? ' (' . $escape((string) $adminPedido['coupon_code']) . ')' : '' ?></dt>
+					<dd>− <?= $escape((string) $adminPedido['discount']) ?></dd>
+				</div>
+			<?php endif; ?>
+
 			<div class="admin-totals__row">
 				<dt>Frete</dt>
 				<dd><?= $escape((string) $adminPedido['shipping']) ?></dd>

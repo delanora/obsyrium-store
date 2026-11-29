@@ -9,6 +9,7 @@ use App\Repositories\AddressRepository;
 use App\Repositories\UserRepository;
 use App\Services\AccountService;
 use App\Services\CartService;
+use App\Services\CouponService;
 use App\Services\MailService;
 use App\Services\OrderService;
 use App\Services\ShippingService;
@@ -32,9 +33,57 @@ final class CheckoutController
 {
     private const TITLE = 'Finalizar compra — Obsyrium Store';
 
+    /** Código do cupom aplicado nesta sessão, conferido de novo a cada visita. */
+    private const COUPON_KEY = 'checkout_coupon';
+
     public function show(): void
     {
         $this->pagina($this->itens());
+    }
+
+    /**
+     * Aplica o cupom digitado. A conferência vale para o carrinho de agora: se o
+     * carrinho mudar depois, a página confere de novo e derruba o cupom que
+     * deixou de valer.
+     */
+    public function applyCoupon(): void
+    {
+        $itens = $this->itens();
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $avaliacao = (new CouponService(Connection::get()))->evaluate(
+            (string) ($_POST['code'] ?? ''),
+            (int) Session::userId(),
+            $this->subtotal($itens)
+        );
+
+        if (isset($avaliacao['error'])) {
+            Session::forget(self::COUPON_KEY);
+            Session::flash('error', $avaliacao['error']);
+            $this->redirect('/checkout');
+        }
+
+        Session::put(self::COUPON_KEY, (string) $avaliacao['coupon']['code']);
+        Session::flash('success', sprintf('Cupom %s aplicado.', $avaliacao['coupon']['code']));
+
+        $this->redirect('/checkout');
+    }
+
+    public function removeCoupon(): void
+    {
+        $this->itens();
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        Session::forget(self::COUPON_KEY);
+        Session::flash('success', 'Cupom removido.');
+
+        $this->redirect('/checkout');
     }
 
     public function place(): void
@@ -48,13 +97,16 @@ final class CheckoutController
         $pedido = (new OrderService(Connection::get()))->place(
             (int) Session::userId(),
             (int) ($_POST['address_id'] ?? 0),
-            (string) ($_POST['shipping'] ?? '')
+            (string) ($_POST['shipping'] ?? ''),
+            (string) (Session::get(self::COUPON_KEY) ?? '')
         );
 
         if (isset($pedido['error'])) {
             Session::flash('error', $pedido['error']);
             $this->redirect('/checkout');
         }
+
+        Session::forget(self::COUPON_KEY);
 
         AfterResponse::run(function () use ($pedido): void {
             $this->sendOrderEmail($pedido['number']);
@@ -167,6 +219,23 @@ final class CheckoutController
             $pecas += (int) $item['quantity'];
         }
 
+        $cupomAplicado = null;
+        $descontoCentavos = 0;
+        $codigoCupom = (string) (Session::get(self::COUPON_KEY) ?? '');
+
+        if ($codigoCupom !== '') {
+            $avaliacao = (new CouponService(Connection::get()))
+                ->evaluate($codigoCupom, $usuarioId, $totalCentavos);
+
+            if (isset($avaliacao['error'])) {
+                Session::forget(self::COUPON_KEY);
+                Session::flash('error', $avaliacao['error']);
+            } else {
+                $cupomAplicado = $avaliacao['coupon'];
+                $descontoCentavos = $avaliacao['discount_cents'];
+            }
+        }
+
         http_response_code(200);
         header('Content-Type: text/html; charset=UTF-8');
 
@@ -202,6 +271,8 @@ final class CheckoutController
         $checkoutPecas = $pecas;
         $checkoutTotal = Price::format($totalCentavos);
         $checkoutSubtotalCents = $totalCentavos;
+        $checkoutCupom = $cupomAplicado;
+        $checkoutDesconto = $descontoCentavos;
         $content = $basePath . '/resources/views/checkout/index.php';
 
         $metaRobots = 'noindex, follow';
@@ -224,6 +295,20 @@ final class CheckoutController
         }
 
         return isset($enderecos[0]) ? (int) $enderecos[0]['id'] : null;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $itens
+     */
+    private function subtotal(array $itens): int
+    {
+        $total = 0;
+
+        foreach ($itens as $item) {
+            $total += (int) $item['price_cents'] * (int) $item['quantity'];
+        }
+
+        return $total;
     }
 
     private function servico(): AccountService

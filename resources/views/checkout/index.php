@@ -22,6 +22,8 @@ use App\Support\Price;
  * @var string $checkoutTotal
  * @var int $checkoutSubtotalCents
  * @var string $checkoutEntrega
+ * @var array<string, mixed>|null $checkoutCupom
+ * @var int $checkoutDesconto
  * @var array<int, list<array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}>> $checkoutFrete
  */
 
@@ -45,7 +47,11 @@ foreach ($opcoesPadrao as $opcao) {
 $freteAtual ??= $opcoesPadrao[0] ?? null;
 $freteCentavos = $freteAtual['price_cents'] ?? 0;
 ?>
-<section class="checkout" data-checkout-subtotal="<?= (int) $checkoutSubtotalCents ?>">
+<section
+	class="checkout"
+	data-checkout-subtotal="<?= (int) $checkoutSubtotalCents ?>"
+	data-checkout-discount="<?= (int) $checkoutDesconto ?>"
+>
 	<div class="container checkout__inner">
 		<header class="checkout__header">
 			<p class="checkout__eyebrow">Checkout</p>
@@ -162,6 +168,37 @@ $freteCentavos = $freteAtual['price_cents'] ?? 0;
 			<aside class="checkout__summary" aria-label="Resumo de valores">
 				<h2 class="checkout__panel-title">Total</h2>
 
+				<?php if ($checkoutCupom !== null): ?>
+					<div class="checkout__coupon">
+						<p class="checkout__coupon-tag">
+							Cupom <strong><?= $escape((string) $checkoutCupom['code']) ?></strong> · <?= $escape((string) $checkoutCupom['value_label']) ?> de desconto
+						</p>
+
+						<form method="post" action="/checkout/cupom/remover">
+							<?= Csrf::field() ?>
+							<button class="checkout__coupon-remove" type="submit">Remover cupom</button>
+						</form>
+					</div>
+				<?php else: ?>
+					<form class="checkout__coupon" method="post" action="/checkout/cupom">
+						<?= Csrf::field() ?>
+						<label class="checkout__coupon-label" for="coupon-code">Cupom de desconto</label>
+
+						<div class="checkout__coupon-row">
+							<input
+								class="checkout__coupon-input"
+								id="coupon-code"
+								name="code"
+								type="text"
+								maxlength="40"
+								autocomplete="off"
+								spellcheck="false"
+							>
+							<button class="button button--ghost" type="submit">Aplicar</button>
+						</div>
+					</form>
+				<?php endif; ?>
+
 				<dl class="checkout-summary">
 					<div class="checkout-summary__row">
 						<dt>Peças</dt>
@@ -172,6 +209,13 @@ $freteCentavos = $freteAtual['price_cents'] ?? 0;
 						<dt>Subtotal</dt>
 						<dd><?= $escape($checkoutTotal) ?></dd>
 					</div>
+
+					<?php if ($checkoutDesconto > 0): ?>
+						<div class="checkout-summary__row">
+							<dt>Desconto<?= $checkoutCupom !== null ? ' (' . $escape((string) $checkoutCupom['code']) . ')' : '' ?></dt>
+							<dd id="checkout-discount-value">− <?= $escape(Price::format($checkoutDesconto)) ?></dd>
+						</div>
+					<?php endif; ?>
 
 					<div class="checkout-summary__row">
 						<dt>Frete</dt>
@@ -189,7 +233,7 @@ $freteCentavos = $freteAtual['price_cents'] ?? 0;
 
 					<div class="checkout-summary__row checkout-summary__row--total">
 						<dt>Total</dt>
-						<dd><strong id="checkout-total-value"><?= $escape(Price::format($checkoutSubtotalCents + $freteCentavos)) ?></strong></dd>
+						<dd><strong id="checkout-total-value"><?= $escape(Price::format(max(0, $checkoutSubtotalCents - $checkoutDesconto) + $freteCentavos)) ?></strong></dd>
 					</div>
 				</dl>
 

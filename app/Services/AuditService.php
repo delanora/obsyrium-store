@@ -43,6 +43,8 @@ final class AuditService
         'equipe.papel' => 'Papel alterado',
         'equipe.situacao' => 'Acesso alterado',
         'conta.senha' => 'Senha do painel',
+        'cupom.criado' => 'Cupom criado',
+        'cupom.situacao' => 'Cupom ativado ou desativado',
     ];
 
     public function __construct(private readonly AuditLogRepository $logs)

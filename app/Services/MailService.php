@@ -414,6 +414,8 @@ final class MailService
             'numero' => (string) ($order['number'] ?? ''),
             'itens' => is_array($order['items'] ?? null) ? $order['items'] : [],
             'subtotal' => (string) ($order['subtotal'] ?? ''),
+            'desconto' => (string) ($order['discount'] ?? ''),
+            'cupom' => (string) ($order['coupon_code'] ?? ''),
             'frete' => (string) ($order['shipping'] ?? ''),
             'total' => (string) ($order['total'] ?? ''),
             'entrega' => (string) ($order['shipping_label'] ?? ''),
@@ -442,6 +444,13 @@ final class MailService
 
         $linhas[] = '';
         $linhas[] = 'Subtotal: ' . (string) $dados['subtotal'];
+
+        if ((int) preg_replace('/\D+/', '', (string) $dados['desconto']) > 0) {
+            $linhas[] = 'Desconto'
+                . ((string) $dados['cupom'] !== '' ? ' (' . (string) $dados['cupom'] . ')' : '')
+                . ': - ' . (string) $dados['desconto'];
+        }
+
         $linhas[] = 'Entrega: ' . (string) $dados['frete'];
         $linhas[] = 'Total: ' . (string) $dados['total'];
 

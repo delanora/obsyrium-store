@@ -9,8 +9,10 @@ use App\Repositories\AdminRepository;
 use App\Repositories\AuditLogRepository;
 use App\Repositories\LoginAttemptRepository;
 use App\Repositories\StockMovementRepository;
+use App\Repositories\PasswordAttemptRepository;
 use App\Services\AdminAccountService;
 use App\Services\AdminAuthService;
+use App\Services\CouponService;
 use App\Services\AdminTeamService;
 use App\Services\AuditService;
 use App\Services\CategoryService;
@@ -2329,6 +2331,7 @@ final class AdminController
         $adminCategoriaRaiz = $contexto['categoriaRaiz'] ?? null;
         $adminErros = $contexto['erros'] ?? [];
         $adminValores = $contexto['valores'] ?? [];
+        $adminCupons = $contexto['cupons'] ?? [];
         $adminPrecos = $contexto['precos'] ?? [];
         $adminVoltar = $contexto['voltar'] ?? [];
         $adminLimiteFotos = $contexto['limiteFotos'] ?? '';
@@ -2402,8 +2405,14 @@ final class AdminController
             return;
         }
 
-        $erros = (new AdminAccountService(new AdminRepository(Connection::get())))
-            ->changePassword((int) $admin['id'], $_POST);
+        $erros = (new AdminAccountService(
+            new AdminRepository(Connection::get()),
+            new PasswordAttemptRepository(Connection::get())
+        ))->changePassword(
+            (int) $admin['id'],
+            (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
+            $_POST
+        );
 
         if ($erros !== []) {
             $this->renderAccount($admin, $erros);
@@ -2431,6 +2440,104 @@ final class AdminController
      * @param array<string, mixed> $admin
      * @param list<string> $erros
      */
+    /**
+     * Cupons: lista com o uso de cada um e o formulário de cadastro na mesma
+     * tela. Não existe remover — desativar preserva o histórico dos pedidos que
+     * já usaram o cupom.
+     */
+    public function coupons(): void
+    {
+        $this->renderCoupons($this->admin('cupons.gerir'));
+    }
+
+    public function saveCoupon(): void
+    {
+        $admin = $this->admin('cupons.gerir');
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $servico = $this->couponService();
+        $resultado = $servico->create($_POST);
+
+        if ($resultado['errors'] !== []) {
+            $this->renderCoupons($admin, $resultado['errors'], $_POST);
+
+            return;
+        }
+
+        $cupom = $servico->findById($resultado['id']);
+
+        $this->auditService()->record(
+            'cupom.criado',
+            sprintf('Cupom %s criado', (string) ($cupom['code'] ?? '')),
+            'cupom',
+            $resultado['id']
+        );
+
+        Session::flash('success', 'Cupom criado.');
+
+        $this->redirect('/admin/cupons');
+    }
+
+    /**
+     * @param array<string, string> $params
+     */
+    public function toggleCoupon(array $params): void
+    {
+        $admin = $this->admin('cupons.gerir');
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $servico = $this->couponService();
+        $id = (int) ($params['id'] ?? 0);
+        $cupom = $servico->findById($id);
+
+        if ($cupom === null) {
+            http_response_code(404);
+            header('Content-Type: text/html; charset=UTF-8');
+
+            require dirname(__DIR__, 2) . '/resources/views/errors/404.php';
+
+            exit;
+        }
+
+        $ativar = !$cupom['is_active'];
+        $servico->setActive($id, $ativar);
+
+        $this->auditService()->record(
+            'cupom.situacao',
+            sprintf('Cupom %s %s', (string) $cupom['code'], $ativar ? 'ativado' : 'desativado'),
+            'cupom',
+            $id
+        );
+
+        Session::flash('success', sprintf('Cupom %s %s.', (string) $cupom['code'], $ativar ? 'ativado' : 'desativado'));
+
+        $this->redirect('/admin/cupons');
+    }
+
+    /**
+     * @param list<string> $erros
+     * @param array<string, mixed> $valores
+     */
+    private function renderCoupons(array $admin, array $erros = [], array $valores = []): void
+    {
+        $this->render('cupons', 'Cupons — Administração Obsyrium', $admin, 'cupons', [
+            'cupons' => $this->couponService()->allWithUsage(),
+            'erros' => $erros,
+            'valores' => $valores,
+        ]);
+    }
+
+    private function couponService(): CouponService
+    {
+        return new CouponService(Connection::get());
+    }
+
     private function renderAccount(array $admin, array $erros = []): void
     {
         $this->render('conta', 'Minha conta — Administração Obsyrium', $admin, 'conta', [

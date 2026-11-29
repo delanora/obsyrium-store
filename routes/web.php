@@ -51,6 +51,8 @@ return static function (Router $router): void {
 
     $router->get('/checkout', [CheckoutController::class, 'show']);
     $router->post('/checkout', [CheckoutController::class, 'place']);
+    $router->post('/checkout/cupom', [CheckoutController::class, 'applyCoupon']);
+    $router->post('/checkout/cupom/remover', [CheckoutController::class, 'removeCoupon']);
     $router->get('/pedido/{number}/confirmacao', [CheckoutController::class, 'confirmation']);
 
     $router->get('/conta', [AccountController::class, 'show']);
@@ -97,6 +99,11 @@ return static function (Router $router): void {
     // Conta de quem está no painel: dados de leitura e troca da própria senha.
     $router->get('/admin/conta', [AdminController::class, 'account']);
     $router->post('/admin/conta/senha', [AdminController::class, 'updatePassword']);
+
+    // Cupons de desconto: lista e cadastro na mesma tela, sem remoção.
+    $router->get('/admin/cupons', [AdminController::class, 'coupons']);
+    $router->post('/admin/cupons', [AdminController::class, 'saveCoupon']);
+    $router->post('/admin/cupons/{id}/situacao', [AdminController::class, 'toggleCoupon']);
     $router->get('/admin/pedidos', [AdminController::class, 'orders']);
     $router->get('/admin/pedidos/exportar', [AdminController::class, 'exportOrders']);
     $router->get('/admin/pedidos/{number}/separacao', [AdminController::class, 'pickList']);

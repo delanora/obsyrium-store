@@ -70,6 +70,13 @@ $cepDoPedido = static function (string $cep): string {
 				<dd><?= $escape((string) $pedido['subtotal']) ?></dd>
 			</div>
 
+			<?php if ((int) ($pedido['discount_cents'] ?? 0) > 0): ?>
+				<div class="order__total-row">
+					<dt>Desconto<?= ($pedido['coupon_code'] ?? '') !== '' ? ' (' . $escape((string) $pedido['coupon_code']) . ')' : '' ?></dt>
+					<dd>− <?= $escape((string) $pedido['discount']) ?></dd>
+				</div>
+			<?php endif; ?>
+
 			<div class="order__total-row">
 				<dt>Frete</dt>
 				<dd><?= $escape((string) $pedido['shipping']) ?></dd>

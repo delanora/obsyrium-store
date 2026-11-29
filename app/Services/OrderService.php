@@ -82,6 +82,8 @@ final class OrderService
                     o.pieces,
                     o.subtotal_cents,
                     o.shipping_cents,
+                    o.coupon_code,
+                    o.discount_cents,
                     o.total_cents,
                     o.created_at,
                     o.ship_label,
@@ -107,7 +109,7 @@ final class OrderService
      *
      * @return array{id: int, number: string}|array{error: string}
      */
-    public function place(int $userId, int $addressId, string $shippingKey = ''): array
+    public function place(int $userId, int $addressId, string $shippingKey = '', string $couponCode = ''): array
     {
         if ($userId <= 0) {
             return ['error' => 'Entre na sua conta para finalizar a compra.'];
@@ -146,6 +148,25 @@ final class OrderService
                 $pecas += (int) $item['quantity'];
             }
 
+            // O cupom é conferido aqui dentro, com a linha travada: é o que
+            // impede dois pedidos simultâneos passarem pelo último uso restante.
+            $cupom = null;
+            $desconto = 0;
+
+            if (trim($couponCode) !== '') {
+                $avaliacao = (new CouponService($this->pdo))
+                    ->evaluate($couponCode, $userId, $subtotal, true);
+
+                if (isset($avaliacao['error'])) {
+                    $this->pdo->rollBack();
+
+                    return ['error' => $avaliacao['error']];
+                }
+
+                $cupom = $avaliacao['coupon'];
+                $desconto = $avaliacao['discount_cents'];
+            }
+
             $opcao = $this->shippingOption(
                 $endereco,
                 $subtotal,
@@ -160,9 +181,14 @@ final class OrderService
                 return ['error' => 'A forma de entrega escolhida não vale para este endereço. Confira o frete e tente de novo.'];
             }
 
-            [$orderId, $numero] = $this->insertOrder($userId, $endereco, $subtotal, $pecas, $opcao);
+            [$orderId, $numero] = $this->insertOrder($userId, $endereco, $subtotal, $pecas, $opcao, $desconto, $cupom);
             $this->insertItems($orderId, $itens);
             $this->debitStock($itens, $orderId, $numero);
+
+            if ($cupom !== null) {
+                (new CouponService($this->pdo))->redeem((int) $cupom['id'], $orderId, $userId);
+            }
+
             $this->clearCart($userId);
 
             $this->pdo->commit();
@@ -1014,7 +1040,15 @@ final class OrderService
      *
      * @return array{0: int, 1: string}
      */
-    private function insertOrder(int $userId, array $endereco, int $subtotal, int $pecas, array $opcao): array
+    private function insertOrder(
+        int $userId,
+        array $endereco,
+        int $subtotal,
+        int $pecas,
+        array $opcao,
+        int $desconto = 0,
+        ?array $cupom = null,
+    ): array
     {
         $frete = $opcao['price_cents'];
         // O número legível nasce do id, que só existe depois do INSERT: a linha
@@ -1022,12 +1056,12 @@ final class OrderService
         // dentro da transação. A coluna continua NOT NULL e UNIQUE.
         $consulta = $this->pdo->prepare(
             'INSERT INTO orders
-                (number, user_id, status, pieces, subtotal_cents, shipping_cents, total_cents,
+                (number, user_id, status, pieces, subtotal_cents, shipping_cents, coupon_id, coupon_code, discount_cents, total_cents,
                  ship_label, shipping_label, ship_recipient_encrypted, ship_postal_code, ship_street_encrypted,
                  ship_number_encrypted, ship_complement_encrypted, ship_district_encrypted,
                  ship_city_encrypted, ship_state)
              VALUES
-                (:marcador, :user, :status, :pieces, :subtotal, :frete, :total,
+                (:marcador, :user, :status, :pieces, :subtotal, :frete, :coupon_id, :coupon_code, :desconto, :total,
                  :label, :shipping_label, :recipient, :postal_code, :street, :numero_endereco, :complement,
                  :district, :city, :state)'
         );
@@ -1038,7 +1072,16 @@ final class OrderService
         $consulta->bindValue(':pieces', $pecas, PDO::PARAM_INT);
         $consulta->bindValue(':subtotal', $subtotal, PDO::PARAM_INT);
         $consulta->bindValue(':frete', $frete, PDO::PARAM_INT);
-        $consulta->bindValue(':total', $subtotal + $frete, PDO::PARAM_INT);
+        $consulta->bindValue(':desconto', $desconto, PDO::PARAM_INT);
+        $consulta->bindValue(':total', max(0, $subtotal - $desconto) + $frete, PDO::PARAM_INT);
+
+        if ($cupom === null) {
+            $consulta->bindValue(':coupon_id', null, PDO::PARAM_NULL);
+            $consulta->bindValue(':coupon_code', null, PDO::PARAM_NULL);
+        } else {
+            $consulta->bindValue(':coupon_id', (int) $cupom['id'], PDO::PARAM_INT);
+            $consulta->bindValue(':coupon_code', (string) $cupom['code']);
+        }
         $consulta->bindValue(':label', $endereco['label']);
         $consulta->bindValue(':shipping_label', $this->shippingLabel($opcao));
         $consulta->bindValue(':recipient', Crypto::encrypt((string) $endereco['recipient'], self::ADDRESS_CONTEXT . '.recipient'));
@@ -1306,6 +1349,9 @@ final class OrderService
             'pieces' => (int) $linha['pieces'],
             'subtotal' => Price::format((int) $linha['subtotal_cents']),
             'subtotal_cents' => (int) $linha['subtotal_cents'],
+            'coupon_code' => (string) ($linha['coupon_code'] ?? ''),
+            'discount_cents' => (int) ($linha['discount_cents'] ?? 0),
+            'discount' => Price::format((int) ($linha['discount_cents'] ?? 0)),
             'shipping_cents' => (int) $linha['shipping_cents'],
             'shipping' => (int) $linha['shipping_cents'] > 0
                 ? Price::format((int) $linha['shipping_cents'])

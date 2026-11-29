@@ -988,7 +988,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (299 testes, 3.186 asserções)**:
+- **Cobertura atual (322 testes, 3.513 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
   - **Conta**: perfil com telefone normalizado e telefone apagado, recusa de nome/telefone inválidos, troca de e-mail com senha atual e unicidade, troca de senha com senha atual e recusa de repetir a antiga, primeiro endereço principal, posse do endereço em edição/remoção, troca do principal e promoção de outro ao remover o principal. Pela HTTP, `/conta`, `/conta/compras` e `/conta/enderecos` sem sessão caem em `/login`; exclusão e exportação sem CSRF ou com token errado respondem 403 sem alterar conta, endereço ou carrinho; exportação com CSRF entrega o JSON sem o hash da senha.
@@ -1030,7 +1030,8 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Auditoria**: criação de produto e de categoria, edição de categoria, cabeçalho de página, bloco e guia de medidas deixando a linha correspondente, com o id do alvo em `target_id`.
 - **Auditoria de frete, contato e mensagens**: salvar a tabela de frete e os canais de contato, mover uma mensagem para a lixeira e apagá-la de vez, conferindo ação, alvo e descrição em `admin_audit_logs`.
 - **Dados da loja e etiqueta**: validação de CEP, UF, CNPJ/CPF e campos obrigatórios; tela do painel salvando com auditoria `loja.dados` e recusando operador; etiqueta com remetente, destinatário, peças e rastreio, 404 para pedido inexistente e `no-store`.
-- **Troca de senha do painel**: senha atual exigida, régua de senha (8 caracteres e confirmação), recusa de senha igual à antiga, sessão girada no sucesso, auditoria `conta.senha` e CSRF obrigatório; operador troca a própria senha.
+- **Troca de senha do painel**: senha atual exigida, régua de senha (8 caracteres e confirmação), recusa de senha igual à antiga, sessão girada no sucesso, auditoria `conta.senha` e CSRF obrigatório; operador troca a própria senha; cinco erros de senha atual no par conta + IP travam o formulário por 15 minutos, mesmo com a senha certa.
+- **Cupons**: porcentagem e valor fixo calculados sobre o subtotal, mínimo de compra, janela de datas, limite de usos contado por pedido, primeira compra, código sem diferenciar maiúsculas, aplicação/remoção no checkout, pedido com desconto e redenção gravados, cupom vencido derrubado ao abrir a página, painel com cadastro, uso por cupom e ativar/desativar, permissão só de administrador, auditoria e CSRF.
 - **Clientes no painel**: lista com busca, pedidos e total gasto; ficha com CPF e telefone mascarados (`***.***.***-25`, `(11) *****-8888`) sem o documento cru na página, endereço decifrado e pedidos; desativar mantendo a conta e reativar; cada mudança deixando linha na auditoria.
 - **Equipe e auditoria**: criação de acesso com papel e senha em hash, validação de nome, e-mail e senha, e-mail repetido recusado; troca de papel de outra pessoa registrada; ninguém desativa ou rebaixa a própria conta; auditoria listando e filtrando as ações com autor e IP.
 - **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`) e dos binários `mysqldump` e `mysql` para o teste de backup.
@@ -1085,4 +1086,16 @@ A rota usa `pedidos.ver` (o operador imprime), responde `404` para número inexi
 A senha atual é exigida mesmo com a sessão aberta — é o que impede um navegador destravado de virar troca de senha. A senha nova passa pela mesma régua de `Password` usada no cadastro (8 caracteres e confirmação igual) e precisa ser diferente da atual. No sucesso, `AdminRepository::updatePassword` grava Argon2id, `Session::loginAdmin` gira o id da sessão e o token CSRF (cookie copiado antes da troca deixa de valer) e a mudança vira linha `conta.senha` na auditoria.
 
 A verificação em duas etapas foi avaliada e ficou de fora: entra quando o login do painel for endurecido de novo, junto com o domínio próprio.
+
+Como o formulário recebe a senha atual, ele também é um alvo de adivinhação: cinco erros no par conta + IP, em quinze minutos, travam novas tentativas — inclusive a que traria a senha certa — e acertar limpa o contador. As falhas ficam em `admin_password_attempts`, em tabela própria, para não misturar com o bloqueio de login de outras contas.
+
+## 45. Cupons de desconto
+
+Cupom tem código (salvo em maiúsculas), tipo — porcentagem ou valor fixo —, valor, mínimo de compra, limite de usos, janela de datas e a opção de valer só na primeira compra. O desconto incide sobre o subtotal das peças, nunca sobre o frete, e o frete grátis continua sendo decidido pelo subtotal antes do desconto.
+
+No checkout o cliente digita o código e o servidor confere na hora: cupom desconhecido, desativado, fora da janela, abaixo do mínimo, esgotado ou de primeira compra recusado viram mensagem no topo da página. O código aplicado fica na sessão, é reconferido a cada visita (se o carrinho mudou e o cupom deixou de valer, ele cai sozinho) e pode ser removido.
+
+No fechamento, `OrderService` confere o cupom de novo com a linha travada dentro da transação — é o que impede dois pedidos passarem pelo último uso — e grava `coupon_id`, uma cópia de `coupon_code`, `discount_cents` e o total já com o desconto. O uso vira uma linha em `coupon_redemptions`, com chave única por pedido, e é essa contagem que alimenta o limite. O pedido guarda a cópia do código justamente para o histórico continuar legível se o cupom for desativado.
+
+O painel em `/admin/cupons` (capacidade `cupons.gerir`, só administrador) lista os cupons com o uso de cada um e cadastra novos na mesma tela. Não existe remover: desativar tira do checkout e preserva o histórico. Criação e mudança de situação viram `cupom.criado` e `cupom.situacao` na auditoria.
 

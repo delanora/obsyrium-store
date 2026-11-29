@@ -149,6 +149,31 @@ final class AdminPasswordHttpTest extends HttpTestCase
         $this->assertTrue(password_verify('SenhaNova123!', $hash));
     }
 
+    public function testRepeatedWrongPasswordsBlockTheFormEvenForTheRightPassword(): void
+    {
+        $painel = $this->page('/admin/conta', $this->cookie);
+
+        for ($tentativa = 1; $tentativa <= 5; $tentativa++) {
+            $this->request('POST', '/admin/conta/senha', [
+                'current_password' => 'SenhaErrada' . $tentativa . '!',
+                'password' => 'SenhaNova123!',
+                'password_confirmation' => 'SenhaNova123!',
+                '_token' => $painel['csrf'],
+            ], [], $this->cookie);
+        }
+
+        $resposta = $this->request('POST', '/admin/conta/senha', [
+            'current_password' => Fixtures::PASSWORD,
+            'password' => 'SenhaNova123!',
+            'password_confirmation' => 'SenhaNova123!',
+            '_token' => $painel['csrf'],
+        ], [], $this->cookie);
+
+        $this->assertSame(200, $resposta['status']);
+        $this->assertStringContainsString('Muitas tentativas de senha atual.', $resposta['body']);
+        $this->assertTrue($this->senhaContinua(Fixtures::PASSWORD), 'Bloqueado não troca a senha.');
+    }
+
     public function testPostWithoutCsrfIsRefused(): void
     {
         $resposta = $this->request('POST', '/admin/conta/senha', [
