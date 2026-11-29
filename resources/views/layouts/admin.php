@@ -41,6 +41,7 @@ $adminItens = [
 	'pedidos' => ['rotulo' => 'Pedidos', 'href' => '/admin/pedidos', 'permissao' => 'pedidos.ver'],
 	'clientes' => ['rotulo' => 'Clientes', 'href' => '/admin/clientes', 'permissao' => 'clientes.ver'],
 	'frete' => ['rotulo' => 'Frete', 'href' => '/admin/frete', 'permissao' => 'frete.gerir'],
+	'loja' => ['rotulo' => 'Loja', 'href' => '/admin/loja', 'permissao' => 'loja.gerir'],
 	'estoque' => ['rotulo' => 'Estoque', 'href' => '/admin/estoque', 'permissao' => 'estoque.ver'],
 	'categorias' => ['rotulo' => 'Categorias', 'href' => '/admin/categorias', 'permissao' => 'catalogo.gerir'],
 	'paginas' => ['rotulo' => 'Páginas', 'href' => '/admin/paginas', 'permissao' => 'conteudo.gerir'],

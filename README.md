@@ -988,7 +988,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (275 testes, 2.824 asserções)**:
+- **Cobertura atual (291 testes, 3.040 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
   - **Conta**: perfil com telefone normalizado e telefone apagado, recusa de nome/telefone inválidos, troca de e-mail com senha atual e unicidade, troca de senha com senha atual e recusa de repetir a antiga, primeiro endereço principal, posse do endereço em edição/remoção, troca do principal e promoção de outro ao remover o principal. Pela HTTP, `/conta`, `/conta/compras` e `/conta/enderecos` sem sessão caem em `/login`; exclusão e exportação sem CSRF ou com token errado respondem 403 sem alterar conta, endereço ou carrinho; exportação com CSRF entrega o JSON sem o hash da senha.
@@ -1029,6 +1029,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Papéis do painel**: operador abrindo dashboard, pedidos, estoque, clientes e mensagens, e recebendo 403 em catálogo, conteúdo, frete, equipe e auditoria; escrita no catálogo barrada mesmo com token CSRF válido; ajuste de estoque liberado; menu escondendo o que o papel não abre e mostrando o papel na barra; toda ação pública do `AdminController` com permissão no mapa (teste por reflexão) e chamando `admin()` com essa mesma permissão (teste lendo o arquivo).
 - **Auditoria**: criação de produto e de categoria, edição de categoria, cabeçalho de página, bloco e guia de medidas deixando a linha correspondente, com o id do alvo em `target_id`.
 - **Auditoria de frete, contato e mensagens**: salvar a tabela de frete e os canais de contato, mover uma mensagem para a lixeira e apagá-la de vez, conferindo ação, alvo e descrição em `admin_audit_logs`.
+- **Dados da loja e etiqueta**: validação de CEP, UF, CNPJ/CPF e campos obrigatórios; tela do painel salvando com auditoria `loja.dados` e recusando operador; etiqueta com remetente, destinatário, peças e rastreio, 404 para pedido inexistente e `no-store`.
 - **Clientes no painel**: lista com busca, pedidos e total gasto; ficha com CPF e telefone mascarados (`***.***.***-25`, `(11) *****-8888`) sem o documento cru na página, endereço decifrado e pedidos; desativar mantendo a conta e reativar; cada mudança deixando linha na auditoria.
 - **Equipe e auditoria**: criação de acesso com papel e senha em hash, validação de nome, e-mail e senha, e-mail repetido recusado; troca de papel de outra pessoa registrada; ninguém desativa ou rebaixa a própria conta; auditoria listando e filtrando as ações com autor e IP.
 - **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`) e dos binários `mysqldump` e `mysql` para o teste de backup.
@@ -1060,4 +1061,19 @@ Desativar a conta grava `users.is_active = 0` sem apagar nada: o `Authentication
 
 `/admin/auditoria` mostra as ações gravadas em `admin_audit_logs`, com filtro por tipo. Cada linha guarda o autor (id e e-mail copiado), a ação, o alvo, a descrição, o IP e o horário. A tabela é só de acréscimo — nenhum fluxo do painel edita ou apaga um registro.
 
-O que entra hoje: produto (criação e edição), categoria (criação, edição e exclusão), pedido (situação e rastreio), ajuste de estoque, conteúdo do site (cabeçalho de página, blocos, guia de medidas, topo da home e canais de contato), frete (tabela e conexão/desconexão do Melhor Envio), mensagens (lida/não lida, lixeira, restauração e exclusão), situação de cliente e equipe (criação, papel e acesso). O registro só acontece depois de a mudança dar certo: tentativa recusada não gera linha.
+O que entra hoje: produto (criação e edição), categoria (criação, edição e exclusão), pedido (situação e rastreio), ajuste de estoque, conteúdo do site (cabeçalho de página, blocos, guia de medidas, topo da home e canais de contato), frete (tabela e conexão/desconexão do Melhor Envio), mensagens (lida/não lida, lixeira, restauração e exclusão), situação de cliente, equipe (criação, papel e acesso) e dados da loja. O registro só acontece depois de a mudança dar certo: tentativa recusada não gera linha.
+
+## 43. Dados da loja e etiqueta de envio
+
+### 43.1 Dados da loja
+
+`/admin/loja` guarda razão social, CNPJ/CPF, telefone e endereço do remetente em `settings` (chaves `store_*`). É o bloco que vai impresso na etiqueta para o pacote voltar se a entrega falhar — não confundir com o CEP de origem da aba Frete, que serve só para cotação.
+
+A capacidade é `loja.gerir`, exclusiva de `admin`: o operador não muda o remetente. A validação confere nome e endereço, CEP de oito dígitos (`Cep::isValid`), UF na lista de `ShippingService::STATES`, telefone de 10 a 13 dígitos e CNPJ/CPF pelos dígitos verificadores — documento e telefone são opcionais. Toda gravação deixa uma linha `loja.dados` na auditoria.
+
+### 43.2 Etiqueta de envio
+
+`/admin/pedidos/{number}/etiqueta` imprime a folha que vai colada no pacote: remetente vindo dos dados da loja, destinatário em corpo grande (do endereço copiado no pedido, não do perfil atual), pedido, peças, entrega e rastreio quando houver. Sai pelo layout de impressão (`layouts/print.php`, CSS em `print.css`), aberta em outra aba pelo botão **Etiqueta** ao lado da lista de separação.
+
+A rota usa `pedidos.ver` (o operador imprime), responde `404` para número inexistente e manda `Cache-Control: no-store`. Loja sem cadastro ainda imprime a folha, com um aviso no lugar do remetente.
+

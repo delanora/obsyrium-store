@@ -183,9 +183,95 @@ body {
     white-space: nowrap;
 }
 
+/* Etiqueta de envio: destinatário em corpo grande, remetente pequeno embaixo. */
+.sheet--label {
+    display: flex;
+    flex-direction: column;
+    gap: 6mm;
+}
+
+.label__top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-bottom: 3mm;
+    border-bottom: 1.2pt solid #14110c;
+}
+
+.label__kind {
+    margin: 0;
+    font-size: 9pt;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+}
+
+.label__recipient {
+    padding: 7mm 6mm;
+    border: 1.4pt solid #14110c;
+}
+
+.label__name {
+    margin: 0 0 2mm;
+    font-size: 17pt;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.label__address {
+    margin: 0;
+    font-size: 12pt;
+}
+
+.label__cep {
+    font-size: 15pt;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+}
+
+.label__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4mm 10mm;
+    margin: 0;
+    font-size: 10.5pt;
+}
+
+.label__meta-item {
+    margin: 0;
+}
+
+.label__meta-item .sheet__label {
+    display: block;
+}
+
+.label__items {
+    margin-top: 0;
+    font-size: 9.5pt;
+}
+
+.label__sender {
+    padding-top: 4mm;
+    border-top: 0.6pt dashed #6b6152;
+    font-size: 9pt;
+}
+
+.label__sender-lines {
+    margin: 0;
+    color: #4a4133;
+}
+
+.label__missing {
+    margin: 0;
+    color: #8a2c1f;
+}
+
 @media print {
     body {
         padding: 0;
+    }
+
+    .label__recipient {
+        break-inside: avoid;
     }
 
     .sheet__hint {

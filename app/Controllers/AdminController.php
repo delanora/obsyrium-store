@@ -26,6 +26,7 @@ use App\Services\ProductAdminService;
 use App\Services\ShippingService;
 use App\Services\SizeGuideService;
 use App\Services\StockService;
+use App\Services\StoreSettingsService;
 use App\Support\AdminRole;
 use App\Support\AfterResponse;
 use App\Support\Auth;
@@ -213,6 +214,44 @@ final class AdminController
         $adminPedido = $pedido;
         $title = 'Lista de separação — ' . (string) $pedido['number'];
         $content = $basePath . '/resources/views/admin/pick-list.php';
+
+        require $basePath . '/resources/views/layouts/print.php';
+        exit;
+    }
+
+    /**
+     * Etiqueta de envio: a folha que vai colada no pacote, com remetente,
+     * destinatário em corpo grande, peças e rastreio. Abre em outra aba pelo
+     * detalhe do pedido, então imprimir não perde o painel.
+     *
+     * @param array<string, string> $params
+     */
+    public function shippingLabel(array $params): void
+    {
+        $this->admin('pedidos.ver');
+
+        $pedido = (new OrderService(Connection::get()))->adminOrder((string) ($params['number'] ?? ''));
+
+        if ($pedido === null) {
+            http_response_code(404);
+            header('Content-Type: text/html; charset=UTF-8');
+
+            require dirname(__DIR__, 2) . '/resources/views/errors/404.php';
+
+            return;
+        }
+
+        $loja = new StoreSettingsService(Connection::get());
+
+        $basePath = dirname(__DIR__, 2);
+        $adminPedido = $pedido;
+        $adminRemetente = $loja->senderLines();
+        $title = 'Etiqueta — ' . (string) $pedido['number'];
+        $content = $basePath . '/resources/views/admin/etiqueta.php';
+
+        http_response_code(200);
+        header('Content-Type: text/html; charset=UTF-8');
+        header('Cache-Control: no-store');
 
         require $basePath . '/resources/views/layouts/print.php';
         exit;
@@ -734,6 +773,45 @@ final class AdminController
         Session::flash('success', 'Frete salvo.');
 
         $this->redirect('/admin/frete');
+    }
+
+    /**
+     * Dados oficiais da loja: razão social, documento e endereço do remetente.
+     *
+     * A etiqueta de envio usa esse endereço no bloco de devolução; sem ele a
+     * folha imprime só o destinatário.
+     */
+    public function store(): void
+    {
+        $this->renderStore($this->admin('loja.gerir'));
+    }
+
+    public function saveStore(): void
+    {
+        $admin = $this->admin('loja.gerir');
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $resultado = (new StoreSettingsService(Connection::get()))->save($_POST);
+
+        if ($resultado['errors'] !== []) {
+            $this->renderStore($admin, $resultado['errors'], $resultado['values']);
+
+            return;
+        }
+
+        $this->auditService()->record(
+            'loja.dados',
+            sprintf('Dados da loja salvos (%s)', (string) ($resultado['values']['legal_name'] ?? '')),
+            'loja',
+            null
+        );
+
+        Session::flash('success', 'Dados da loja salvos.');
+
+        $this->redirect('/admin/loja');
     }
 
     /**
@@ -2043,6 +2121,24 @@ final class AdminController
         ]);
     }
 
+    /**
+     * @param array<string, mixed> $admin
+     * @param list<string> $erros
+     * @param array<string, string> $valores
+     */
+    private function renderStore(array $admin, array $erros = [], array $valores = []): void
+    {
+        $servico = new StoreSettingsService(Connection::get());
+
+        $this->render('loja', 'Loja — Administração Obsyrium', $admin, 'loja', [
+            'loja' => $servico->settings(),
+            'lojaCompleta' => $servico->isComplete(),
+            'estados' => ShippingService::STATES,
+            'erros' => $erros,
+            'valores' => $valores,
+        ]);
+    }
+
     private function renderSizeGuide(array $admin, array $erros = [], array $valores = []): void
     {
         $this->render('medidas', 'Guia de medidas — Administração Obsyrium', $admin, 'medidas', [
@@ -2259,6 +2355,8 @@ final class AdminController
         $adminEquipe = $contexto['equipe'] ?? [];
         $adminAuditoria = $contexto['auditoria'] ?? [];
         $adminAcoes = $contexto['acoes'] ?? [];
+        $adminLoja = $contexto['loja'] ?? [];
+        $adminLojaCompleta = (bool) ($contexto['lojaCompleta'] ?? false);
 
         // O contador da aba Mensagens aparece em todas as telas do painel; a
         // própria aba já calculou as contagens, então reaproveita o resultado.

@@ -96,6 +96,7 @@ return static function (Router $router): void {
     $router->get('/admin/pedidos', [AdminController::class, 'orders']);
     $router->get('/admin/pedidos/exportar', [AdminController::class, 'exportOrders']);
     $router->get('/admin/pedidos/{number}/separacao', [AdminController::class, 'pickList']);
+    $router->get('/admin/pedidos/{number}/etiqueta', [AdminController::class, 'shippingLabel']);
     $router->get('/admin/pedidos/{number}', [AdminController::class, 'order']);
     $router->post('/admin/pedidos/{number}/status', [AdminController::class, 'changeStatus']);
     $router->post('/admin/pedidos/{number}/rastreio', [AdminController::class, 'saveTracking']);
@@ -105,6 +106,10 @@ return static function (Router $router): void {
     $router->get('/admin/frete/melhor-envio/callback', [AdminController::class, 'melhorEnvioCallback']);
     $router->post('/admin/frete/melhor-envio/desconectar', [AdminController::class, 'disconnectMelhorEnvio']);
     $router->post('/admin/frete/melhor-envio/testar', [AdminController::class, 'testMelhorEnvio']);
+
+    // Dados oficiais da loja: razão social, documento e endereço do remetente.
+    $router->get('/admin/loja', [AdminController::class, 'store']);
+    $router->post('/admin/loja', [AdminController::class, 'saveStore']);
     $router->get('/admin/estoque', [AdminController::class, 'stock']);
     $router->get('/admin/estoque/movimentacoes', [AdminController::class, 'stockMovements']);
     $router->post('/admin/estoque/saldo', [AdminController::class, 'saveStock']);

@@ -34,6 +34,7 @@ $podeCancelar = array_key_exists('cancelado', $adminPedido['next_statuses']);
 		<span class="admin-status admin-status--<?= $escape((string) $adminPedido['status']) ?>"><?= $escape((string) $adminPedido['status_label']) ?></span>
 	</p>
 	<p class="admin-head__actions">
+		<a class="admin-link-button" href="/admin/pedidos/<?= $escape((string) $adminPedido['number']) ?>/etiqueta" target="_blank" rel="noopener">Etiqueta</a>
 		<a class="admin-link-button" href="/admin/pedidos/<?= $escape((string) $adminPedido['number']) ?>/separacao" target="_blank" rel="noopener">Lista de separação</a>
 	</p>
 </header>
