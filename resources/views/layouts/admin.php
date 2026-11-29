@@ -50,6 +50,7 @@ $adminItens = [
 	'mensagens' => ['rotulo' => 'Mensagens', 'href' => '/admin/mensagens', 'permissao' => 'mensagens.gerir'],
 	'equipe' => ['rotulo' => 'Equipe', 'href' => '/admin/equipe', 'permissao' => 'equipe.gerir'],
 	'auditoria' => ['rotulo' => 'Auditoria', 'href' => '/admin/auditoria', 'permissao' => 'auditoria.ver'],
+	'conta' => ['rotulo' => 'Minha conta', 'href' => '/admin/conta', 'permissao' => 'painel.ver'],
 ];
 
 // Só aparece o que o papel da conta pode abrir: a permissão é a mesma que o

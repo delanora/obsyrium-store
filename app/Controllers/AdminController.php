@@ -9,6 +9,7 @@ use App\Repositories\AdminRepository;
 use App\Repositories\AuditLogRepository;
 use App\Repositories\LoginAttemptRepository;
 use App\Repositories\StockMovementRepository;
+use App\Services\AdminAccountService;
 use App\Services\AdminAuthService;
 use App\Services\AdminTeamService;
 use App\Services\AuditService;
@@ -2381,6 +2382,60 @@ final class AdminController
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Ordem das fotos do topo atualizada.');
 
         $this->redirect('/admin/pagina-inicial');
+    }
+
+    /**
+     * Conta de quem está no painel: nome, e-mail e papel só para leitura, mais o
+     * formulário de troca de senha. Vale para administrador e operador — cada um
+     * cuida da própria senha.
+     */
+    public function account(): void
+    {
+        $this->renderAccount($this->admin('painel.ver'));
+    }
+
+    public function updatePassword(): void
+    {
+        $admin = $this->admin('painel.ver');
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $erros = (new AdminAccountService(new AdminRepository(Connection::get())))
+            ->changePassword((int) $admin['id'], $_POST);
+
+        if ($erros !== []) {
+            $this->renderAccount($admin, $erros);
+
+            return;
+        }
+
+        // Senha nova pede sessão nova: o id da sessão e o token CSRF mudam, e um
+        // cookie copiado antes da troca deixa de valer.
+        Session::loginAdmin((int) $admin['id']);
+
+        $this->auditService()->record(
+            'conta.senha',
+            sprintf('Senha do painel alterada por %s', (string) ($admin['email'] ?? '')),
+            'admin',
+            (int) $admin['id']
+        );
+
+        Session::flash('success', 'Senha alterada.');
+
+        $this->redirect('/admin/conta');
+    }
+
+    /**
+     * @param array<string, mixed> $admin
+     * @param list<string> $erros
+     */
+    private function renderAccount(array $admin, array $erros = []): void
+    {
+        $this->render('conta', 'Minha conta — Administração Obsyrium', $admin, 'conta', [
+            'erros' => $erros,
+        ]);
     }
 
     private function csrfOk(): bool

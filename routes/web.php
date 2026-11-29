@@ -93,6 +93,10 @@ return static function (Router $router): void {
     $router->post('/admin/equipe/{id}/papel', [AdminController::class, 'updateTeamRole']);
     $router->post('/admin/equipe/{id}/situacao', [AdminController::class, 'toggleTeamMember']);
     $router->get('/admin/auditoria', [AdminController::class, 'audit']);
+
+    // Conta de quem está no painel: dados de leitura e troca da própria senha.
+    $router->get('/admin/conta', [AdminController::class, 'account']);
+    $router->post('/admin/conta/senha', [AdminController::class, 'updatePassword']);
     $router->get('/admin/pedidos', [AdminController::class, 'orders']);
     $router->get('/admin/pedidos/exportar', [AdminController::class, 'exportOrders']);
     $router->get('/admin/pedidos/{number}/separacao', [AdminController::class, 'pickList']);

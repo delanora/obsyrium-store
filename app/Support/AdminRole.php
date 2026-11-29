@@ -121,6 +121,8 @@ final class AdminRole
         'updateTeamRole' => 'equipe.gerir',
         'toggleTeamMember' => 'equipe.gerir',
         'audit' => 'auditoria.ver',
+        'account' => 'painel.ver',
+        'updatePassword' => 'painel.ver',
     ];
 
     public static function allows(string $role, string $permission): bool

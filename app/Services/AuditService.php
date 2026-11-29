@@ -42,6 +42,7 @@ final class AuditService
         'equipe.criada' => 'Membro criado',
         'equipe.papel' => 'Papel alterado',
         'equipe.situacao' => 'Acesso alterado',
+        'conta.senha' => 'Senha do painel',
     ];
 
     public function __construct(private readonly AuditLogRepository $logs)

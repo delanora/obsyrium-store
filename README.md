@@ -988,7 +988,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (291 testes, 3.040 asserções)**:
+- **Cobertura atual (299 testes, 3.186 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
   - **Conta**: perfil com telefone normalizado e telefone apagado, recusa de nome/telefone inválidos, troca de e-mail com senha atual e unicidade, troca de senha com senha atual e recusa de repetir a antiga, primeiro endereço principal, posse do endereço em edição/remoção, troca do principal e promoção de outro ao remover o principal. Pela HTTP, `/conta`, `/conta/compras` e `/conta/enderecos` sem sessão caem em `/login`; exclusão e exportação sem CSRF ou com token errado respondem 403 sem alterar conta, endereço ou carrinho; exportação com CSRF entrega o JSON sem o hash da senha.
@@ -1030,6 +1030,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Auditoria**: criação de produto e de categoria, edição de categoria, cabeçalho de página, bloco e guia de medidas deixando a linha correspondente, com o id do alvo em `target_id`.
 - **Auditoria de frete, contato e mensagens**: salvar a tabela de frete e os canais de contato, mover uma mensagem para a lixeira e apagá-la de vez, conferindo ação, alvo e descrição em `admin_audit_logs`.
 - **Dados da loja e etiqueta**: validação de CEP, UF, CNPJ/CPF e campos obrigatórios; tela do painel salvando com auditoria `loja.dados` e recusando operador; etiqueta com remetente, destinatário, peças e rastreio, 404 para pedido inexistente e `no-store`.
+- **Troca de senha do painel**: senha atual exigida, régua de senha (8 caracteres e confirmação), recusa de senha igual à antiga, sessão girada no sucesso, auditoria `conta.senha` e CSRF obrigatório; operador troca a própria senha.
 - **Clientes no painel**: lista com busca, pedidos e total gasto; ficha com CPF e telefone mascarados (`***.***.***-25`, `(11) *****-8888`) sem o documento cru na página, endereço decifrado e pedidos; desativar mantendo a conta e reativar; cada mudança deixando linha na auditoria.
 - **Equipe e auditoria**: criação de acesso com papel e senha em hash, validação de nome, e-mail e senha, e-mail repetido recusado; troca de papel de outra pessoa registrada; ninguém desativa ou rebaixa a própria conta; auditoria listando e filtrando as ações com autor e IP.
 - **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`) e dos binários `mysqldump` e `mysql` para o teste de backup.
@@ -1076,4 +1077,12 @@ A capacidade é `loja.gerir`, exclusiva de `admin`: o operador não muda o remet
 `/admin/pedidos/{number}/etiqueta` imprime a folha que vai colada no pacote: remetente vindo dos dados da loja, destinatário em corpo grande (do endereço copiado no pedido, não do perfil atual), pedido, peças, entrega e rastreio quando houver. Sai pelo layout de impressão (`layouts/print.php`, CSS em `print.css`), aberta em outra aba pelo botão **Etiqueta** ao lado da lista de separação.
 
 A rota usa `pedidos.ver` (o operador imprime), responde `404` para número inexistente e manda `Cache-Control: no-store`. Loja sem cadastro ainda imprime a folha, com um aviso no lugar do remetente.
+
+## 44. Conta do administrador
+
+`/admin/conta` mostra nome, e-mail e papel (só leitura) e o formulário de troca de senha. A capacidade é `painel.ver`: administrador e operador trocam a própria senha; mudar papel ou acesso de outra pessoa continua sendo assunto da aba Equipe.
+
+A senha atual é exigida mesmo com a sessão aberta — é o que impede um navegador destravado de virar troca de senha. A senha nova passa pela mesma régua de `Password` usada no cadastro (8 caracteres e confirmação igual) e precisa ser diferente da atual. No sucesso, `AdminRepository::updatePassword` grava Argon2id, `Session::loginAdmin` gira o id da sessão e o token CSRF (cookie copiado antes da troca deixa de valer) e a mudança vira linha `conta.senha` na auditoria.
+
+A verificação em duas etapas foi avaliada e ficou de fora: entra quando o login do painel for endurecido de novo, junto com o domínio próprio.
 
