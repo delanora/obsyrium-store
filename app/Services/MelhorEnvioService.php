@@ -391,13 +391,13 @@ final class MelhorEnvioService
 
         $segundos = max(600, (int) ($tokens['expires_in'] ?? 2592000));
 
-        $this->saveSetting(self::ACCESS_KEY, Crypto::encrypt($acesso));
+        $this->saveSetting(self::ACCESS_KEY, Crypto::encrypt($acesso, 'settings.secret'));
         $this->saveSetting(self::EXPIRES_KEY, (string) (time() + $segundos - 60));
 
         $renovacao = trim((string) ($tokens['refresh_token'] ?? ''));
 
         if ($renovacao !== '') {
-            $this->saveSetting(self::REFRESH_KEY, Crypto::encrypt($renovacao));
+            $this->saveSetting(self::REFRESH_KEY, Crypto::encrypt($renovacao, 'settings.secret'));
         }
 
         return true;
@@ -613,7 +613,7 @@ final class MelhorEnvioService
         }
 
         try {
-            return Crypto::decrypt($valor);
+            return Crypto::decrypt($valor, 'settings.secret');
         } catch (Throwable) {
             return $valor;
         }

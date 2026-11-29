@@ -97,4 +97,75 @@ final class SessionTest extends TestCase
 
         $this->assertNull(Session::get('chave'));
     }
+
+    public function testStrictModeRejectsSessionIdsTheServerDidNotIssue(): void
+    {
+        $this->assertSame('1', ini_get('session.use_strict_mode'));
+        $this->assertSame('1', ini_get('session.use_only_cookies'));
+    }
+
+    public function testHttpsCookieNameUsesTheHostPrefix(): void
+    {
+        $this->assertSame('__Host-obsyrium_session', Session::cookieName(true));
+        $this->assertSame('obsyrium_session', Session::cookieName(false));
+    }
+
+    public function testFreshSessionReceivesItsTimestamps(): void
+    {
+        $_SESSION = [];
+
+        Session::enforceLifetime();
+
+        $this->assertIsInt($_SESSION[Session::SEEN_KEY]);
+        $this->assertSame($_SESSION[Session::SEEN_KEY], $_SESSION[Session::CREATED_KEY]);
+    }
+
+    public function testIdleSessionIsEmptiedAndReceivesNewTimestamps(): void
+    {
+        Session::login(7);
+
+        $_SESSION[Session::SEEN_KEY] = time() - Session::IDLE_SECONDS - 1;
+
+        Session::enforceLifetime();
+
+        $this->assertNull(Session::userId());
+        $this->assertGreaterThanOrEqual(time() - 2, $_SESSION[Session::SEEN_KEY]);
+    }
+
+    public function testAbsoluteLifetimeEndsTheSessionEvenWithRecentActivity(): void
+    {
+        Session::login(7);
+
+        $_SESSION[Session::CREATED_KEY] = time() - Session::LIFETIME_SECONDS - 1;
+        $_SESSION[Session::SEEN_KEY] = time();
+
+        Session::enforceLifetime();
+
+        $this->assertNull(Session::userId());
+    }
+
+    public function testSessionInsideTheWindowKeepsTheUserAndOnlyUpdatesTheSeenMark(): void
+    {
+        Session::login(7);
+
+        $criada = $_SESSION[Session::CREATED_KEY];
+        $_SESSION[Session::SEEN_KEY] = time() - 60;
+
+        Session::enforceLifetime();
+
+        $this->assertSame(7, Session::userId());
+        $this->assertSame($criada, $_SESSION[Session::CREATED_KEY]);
+        $this->assertGreaterThanOrEqual(time() - 2, $_SESSION[Session::SEEN_KEY]);
+    }
+
+    public function testLoginRestartsTheExpirationClock(): void
+    {
+        $_SESSION[Session::CREATED_KEY] = time() - Session::LIFETIME_SECONDS + 60;
+        $_SESSION[Session::SEEN_KEY] = time() - Session::IDLE_SECONDS + 60;
+
+        Session::login(7);
+
+        $this->assertGreaterThanOrEqual(time() - 2, $_SESSION[Session::CREATED_KEY]);
+        $this->assertGreaterThanOrEqual(time() - 2, $_SESSION[Session::SEEN_KEY]);
+    }
 }

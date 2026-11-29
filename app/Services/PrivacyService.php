@@ -50,7 +50,9 @@ final class PrivacyService
      */
     public function export(int $userId): ?array
     {
-        $usuario = $this->users->findById($userId);
+        // A exportação é o caso em que o titular pede os próprios dados
+        // pessoais: aqui CPF e telefone são decifrados de propósito.
+        $usuario = $this->users->findSensitiveById($userId);
 
         if ($usuario === null) {
             return null;

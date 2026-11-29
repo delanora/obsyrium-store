@@ -15,6 +15,11 @@ use RuntimeException;
  * APP_KEY sem perder o que já foi gravado — a chave antiga continua em
  * APP_KEY_PREVIOUS só para decifrar.
  *
+ * Cada gravação pode ser amarrada a um contexto, como "users.cpf": ele entra
+ * como AAD, então o texto cifrado de um campo não abre em outro. Dados gravados
+ * antes dessa amarração continuam legíveis — a leitura com contexto tenta
+ * primeiro com o AAD e, se não abrir, tenta sem ele.
+ *
  * Campos que precisam de unicidade ou busca (CPF) usam um índice cego
  * (HMAC-SHA256) derivado de APP_INDEX_KEY, que é independente da rotação para
  * não invalidar as buscas.
@@ -35,19 +40,20 @@ final class Crypto
 
     private static ?string $indexKey = null;
 
-    public static function encrypt(string $plainText): string
+    public static function encrypt(string $plainText, string $context = ''): string
     {
         $nonce = random_bytes(self::NONCE_BYTES);
         $tag = '';
+        $version = self::currentVersion();
 
         $cipherText = openssl_encrypt(
             $plainText,
             self::CIPHER,
-            self::keyFor(self::currentVersion()),
+            self::keyFor($version),
             OPENSSL_RAW_DATA,
             $nonce,
             $tag,
-            '',
+            $context,
             self::TAG_BYTES
         );
 
@@ -55,10 +61,10 @@ final class Crypto
             throw new RuntimeException('Falha ao cifrar o dado.');
         }
 
-        return 'v' . self::currentVersion() . ':' . base64_encode($nonce . $tag . $cipherText);
+        return 'v' . $version . ':' . base64_encode($nonce . $tag . $cipherText);
     }
 
-    public static function decrypt(string $payload): string
+    public static function decrypt(string $payload, string $context = ''): string
     {
         if (preg_match('/^v(\d+):(.+)$/s', $payload, $partes) !== 1) {
             throw new RuntimeException('Dado cifrado sem versão de chave.');
@@ -77,14 +83,12 @@ final class Crypto
         $tag = substr($raw, self::NONCE_BYTES, self::TAG_BYTES);
         $cipherText = substr($raw, self::NONCE_BYTES + self::TAG_BYTES);
 
-        $plainText = openssl_decrypt(
-            $cipherText,
-            self::CIPHER,
-            self::keyFor($version),
-            OPENSSL_RAW_DATA,
-            $nonce,
-            $tag
-        );
+        $plainText = self::open($cipherText, $nonce, $tag, $version, $context);
+
+        // Gravações antigas, anteriores à ligação ao contexto.
+        if ($plainText === false && $context !== '') {
+            $plainText = self::open($cipherText, $nonce, $tag, $version, '');
+        }
 
         if ($plainText === false) {
             throw new RuntimeException(sprintf('Não foi possível decifrar o dado (chave v%d).', $version));
@@ -150,6 +154,23 @@ final class Crypto
     public static function generateKey(): string
     {
         return 'base64:' . base64_encode(random_bytes(self::KEY_BYTES));
+    }
+
+    /**
+     * A tag é calculada sobre o contexto: trocar o contexto faz a abertura
+     * falhar, e é isso que impede um campo de abrir com o texto de outro.
+     */
+    private static function open(string $cipherText, string $nonce, string $tag, int $version, string $context): string|false
+    {
+        return openssl_decrypt(
+            $cipherText,
+            self::CIPHER,
+            self::keyFor($version),
+            OPENSSL_RAW_DATA,
+            $nonce,
+            $tag,
+            $context
+        );
     }
 
     /**

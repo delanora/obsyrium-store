@@ -441,7 +441,7 @@ final class ShippingService
             $this->saveSetting(self::WEIGHT_KEY, (string) (int) $pesoPadrao);
 
             if ($segredoNovo !== '') {
-                $this->saveSetting(self::CLIENT_SECRET_KEY, Crypto::encrypt($segredoNovo));
+                $this->saveSetting(self::CLIENT_SECRET_KEY, Crypto::encrypt($segredoNovo, 'settings.secret'));
             }
 
             $this->pdo->commit();
@@ -608,7 +608,7 @@ final class ShippingService
         }
 
         try {
-            return Crypto::decrypt($valor);
+            return Crypto::decrypt($valor, 'settings.secret');
         } catch (Throwable) {
             return $valor;
         }

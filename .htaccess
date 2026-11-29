@@ -1,0 +1,7 @@
+# O document root é `public/`. Este arquivo é só uma segunda barreira: se
+# alguém apontar o site para a raiz do repositório, o Apache nega tudo em vez de
+# servir `.env`, código, logs e uploads.
+#
+# `public/` tem o próprio `.htaccess`, que entrega as requisições ao front
+# controller — este aqui não participa do funcionamento normal do site.
+Require all denied

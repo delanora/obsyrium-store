@@ -6,31 +6,101 @@ namespace App\Support;
 
 /**
  * Sessão do cliente: cookie HttpOnly, SameSite=Lax e Secure sob HTTPS.
+ *
+ * Endurecimento:
+ * - `session.use_strict_mode`: identificador que o servidor não emitiu é
+ *   descartado, então um id inventado no cookie não vira sessão.
+ * - Expiração por inatividade (2 h) e absoluta (12 h). A sessão que passa do
+ *   prazo é esvaziada e recebe um identificador novo, sem herdar nada.
+ * - Sob HTTPS o cookie usa o prefixo `__Host-`, que o navegador só aceita com
+ *   `Secure`, `Path=/` e sem `Domain` — um subdomínio comprometido não escreve
+ *   o cookie da loja.
+ *
  * O identificador é regenerado no login para impedir fixação de sessão.
  */
 final class Session
 {
     private const NAME = 'obsyrium_session';
+    private const HOST_PREFIX = '__Host-';
     private const USER_KEY = 'user_id';
     private const ADMIN_KEY = 'admin_id';
     private const FLASH_KEY = '_flash';
 
+    /** Inatividade que encerra a sessão. */
+    public const IDLE_SECONDS = 7200;
+
+    /** Vida máxima da sessão, mesmo com uso contínuo. */
+    public const LIFETIME_SECONDS = 43200;
+
+    /** Marca da última requisição e da criação da sessão. */
+    public const SEEN_KEY = '_seen_at';
+    public const CREATED_KEY = '_created_at';
+
     public static function start(): void
     {
         if (session_status() === PHP_SESSION_ACTIVE) {
+            self::enforceLifetime();
+
             return;
         }
+
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.use_only_cookies', '1');
+
+        $secure = Request::isHttps();
 
         session_set_cookie_params([
             'lifetime' => 0,
             'path' => '/',
             'httponly' => true,
             'samesite' => 'Lax',
-            'secure' => self::isHttps(),
+            'secure' => $secure,
         ]);
 
-        session_name(self::NAME);
+        session_name(self::cookieName($secure));
         session_start();
+
+        self::enforceLifetime();
+    }
+
+    /**
+     * Esvazia a sessão quando ela passou do prazo de inatividade ou da vida
+     * máxima. Roda no início de cada requisição; é público também para os
+     * testes poderem envelhecer a sessão sem esperar.
+     */
+    public static function enforceLifetime(): void
+    {
+        if (!self::isStarted()) {
+            return;
+        }
+
+        $agora = time();
+        $criada = $_SESSION[self::CREATED_KEY] ?? null;
+        $vista = $_SESSION[self::SEEN_KEY] ?? null;
+
+        if (!is_int($criada) || !is_int($vista)) {
+            self::markActivity();
+
+            return;
+        }
+
+        if ($agora - $vista > self::IDLE_SECONDS || $agora - $criada > self::LIFETIME_SECONDS) {
+            self::restart();
+
+            return;
+        }
+
+        $_SESSION[self::SEEN_KEY] = $agora;
+    }
+
+    /**
+     * Nome do cookie. Sob HTTPS o prefixo `__Host-` só é aceito pelo navegador
+     * com `Secure`, `Path=/` e sem `Domain` — três exigências que o `start()`
+     * já cumpre.
+     */
+    public static function cookieName(bool $secure): string
+    {
+        return ($secure ? self::HOST_PREFIX : '') . self::NAME;
     }
 
     public static function isStarted(): bool
@@ -61,6 +131,7 @@ final class Session
         self::start();
         session_regenerate_id(true);
         $_SESSION[self::USER_KEY] = $userId;
+        self::markActivity();
         Csrf::rotate();
     }
 
@@ -73,6 +144,7 @@ final class Session
         self::start();
         session_regenerate_id(true);
         $_SESSION[self::ADMIN_KEY] = $adminId;
+        self::markActivity();
         Csrf::rotate();
     }
 
@@ -162,10 +234,21 @@ final class Session
         return is_array($flash) && isset($flash['type'], $flash['message']) ? $flash : null;
     }
 
-    private static function isHttps(): bool
+    /**
+     * Zera a sessão vencida e entrega um identificador novo: nem o conteúdo
+     * antigo nem o id anterior continuam valendo.
+     */
+    private static function restart(): void
     {
-        $https = $_SERVER['HTTPS'] ?? '';
+        $_SESSION = [];
+        session_regenerate_id(true);
+        self::markActivity();
+    }
 
-        return $https !== '' && strtolower((string) $https) !== 'off';
+    private static function markActivity(): void
+    {
+        $agora = time();
+        $_SESSION[self::CREATED_KEY] = $agora;
+        $_SESSION[self::SEEN_KEY] = $agora;
     }
 }

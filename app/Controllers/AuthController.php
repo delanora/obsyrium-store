@@ -6,12 +6,15 @@ namespace App\Controllers;
 
 use App\Database\Connection;
 use App\Repositories\LoginAttemptRepository;
+use App\Repositories\RegistrationAttemptRepository;
 use App\Services\LoginThrottle;
+use App\Services\RegistrationThrottle;
 use App\Repositories\UserRepository;
 use App\Services\AuthService;
 use App\Services\CartService;
 use App\Services\MailService;
 use App\Support\Csrf;
+use App\Support\Request;
 use App\Support\Session;
 
 /**
@@ -36,7 +39,7 @@ final class AuthController
         }
 
         $compra = $this->compraPedida();
-        $erros = $this->service()->register($_POST);
+        $erros = $this->service()->register($_POST, Request::ip());
 
         if ($erros === []) {
             Session::flash('success', 'Conta criada. Você já está conectado.' . $this->avisoDoCarrinho());
@@ -72,7 +75,7 @@ final class AuthController
         }
 
         $compra = $this->compraPedida();
-        $erro = $this->service()->login($_POST, (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+        $erro = $this->service()->login($_POST, Request::ip());
 
         if ($erro === null) {
             Session::flash('success', 'Bem-vindo de volta.' . $this->avisoDoCarrinho());
@@ -118,11 +121,15 @@ final class AuthController
         return $itens > 0 ? ' Os itens do seu carrinho continuam aqui.' : '';
     }
 
-    private function service(): AuthService    {
+    private function service(): AuthService
+    {
+        $pdo = Connection::get();
+
         return new AuthService(
-            new UserRepository(Connection::get()),
-            new LoginThrottle(new LoginAttemptRepository(Connection::get())),
-            new MailService()
+            new UserRepository($pdo),
+            new LoginThrottle(new LoginAttemptRepository($pdo)),
+            new MailService(),
+            new RegistrationThrottle(new RegistrationAttemptRepository($pdo))
         );
     }
 

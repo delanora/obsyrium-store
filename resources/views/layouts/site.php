@@ -61,14 +61,7 @@ $flash = App\Support\Session::takeFlash();
 	<link rel="stylesheet" href="<?= $asset('/assets/css/pages.css') ?>">
 	<link rel="stylesheet" href="<?= $asset('/assets/css/auth.css') ?>">
 	<link rel="stylesheet" href="<?= $asset('/assets/css/animations.css') ?>">
-	<script>
-		document.documentElement.classList.add("js");
-		window.addEventListener("load", function () {
-			if (!window.__obsyriumReady) {
-				document.documentElement.classList.remove("js");
-			}
-		});
-	</script>
+	<script src="<?= $asset('/assets/js/boot.js') ?>"></script>
 </head>
 <body>
 	<?php require __DIR__ . '/../partials/header.php'; ?>

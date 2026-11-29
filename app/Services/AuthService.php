@@ -16,17 +16,27 @@ use Throwable;
 
 /**
  * Cadastro, login e sessão do cliente. Valida os dados, cifra CPF e telefone
- * por meio do repositório e nunca devolve mensagem que revele se um e-mail
- * existe.
+ * por meio do repositório e nunca devolve mensagem que revele se um e-mail ou
+ * um CPF existe.
  */
 final class AuthService
 {
     private const MAX_NAME = 120;
 
+    /**
+     * Resposta única do cadastro quando o e-mail ou o CPF já pertencem a uma
+     * conta. Dizer qual dos dois repetiu confirmaria a existência do cadastro
+     * para quem só tem o endereço — e o formulário de cadastro viraria uma
+     * consulta de clientes. Quem já tem conta é encaminhado para entrar ou
+     * recuperar a senha.
+     */
+    private const NEUTRAL_CONFLICT = 'Não foi possível criar a conta com estes dados. Se você já tem conta, entre ou recupere a senha.';
+
     public function __construct(
         private readonly UserRepository $users,
         private readonly LoginThrottle $throttle,
-        private readonly ?MailService $mail = null
+        private readonly ?MailService $mail = null,
+        private readonly ?RegistrationThrottle $registrations = null
     ) {
     }
 
@@ -34,8 +44,14 @@ final class AuthService
      * @param array<string, mixed> $entrada
      * @return array<string, string> erros por campo; vazio quando cadastrou
      */
-    public function register(array $entrada): array
+    public function register(array $entrada, string $ip = ''): array
     {
+        $espera = $this->registrations?->blockedFor($ip);
+
+        if ($espera !== null) {
+            return ['email' => RegistrationThrottle::describe($espera)];
+        }
+
         $nome = trim((string) ($entrada['name'] ?? ''));
         $cpf = Cpf::digits((string) ($entrada['cpf'] ?? ''));
         $telefone = Crypto::normalizePhone((string) ($entrada['phone'] ?? ''));
@@ -67,16 +83,15 @@ final class AuthService
             $erros['terms'] = 'É preciso aceitar os termos para criar a conta.';
         }
 
-        if ($erros === [] && $this->users->emailExists($email)) {
-            $erros['email'] = 'Este e-mail já está cadastrado.';
-        }
-
-        if ($erros === [] && $this->users->cpfExists($cpf)) {
-            $erros['cpf'] = 'Este CPF já está cadastrado.';
-        }
-
         if ($erros !== []) {
             return $erros;
+        }
+
+        // Daqui para baixo a tentativa é válida: entra na cota do IP.
+        $this->registrations?->record($ip);
+
+        if ($this->users->emailExists($email) || $this->users->cpfExists($cpf)) {
+            return ['email' => self::NEUTRAL_CONFLICT];
         }
 
         try {
@@ -89,7 +104,7 @@ final class AuthService
             ]);
         } catch (PDOException $e) {
             if ($e->getCode() === '23000') {
-                return ['email' => 'Não foi possível concluir o cadastro. Revise os dados informados.'];
+                return ['email' => self::NEUTRAL_CONFLICT];
             }
 
             throw $e;
@@ -135,7 +150,16 @@ final class AuthService
 
         $usuario = $this->users->findByEmail($email);
 
-        if ($usuario === null || !password_verify($senha, $usuario['password'])) {
+        if ($usuario === null) {
+            // Mesmo custo de um Argon2id, para o tempo não denunciar que o
+            // e-mail não existe.
+            Password::burnVerification($senha);
+            $this->throttle->recordFailure($email, $ip);
+
+            return 'E-mail ou senha inválidos.';
+        }
+
+        if (!password_verify($senha, $usuario['password'])) {
             $this->throttle->recordFailure($email, $ip);
 
             return 'E-mail ou senha inválidos.';
@@ -163,7 +187,8 @@ final class AuthService
 
     /**
      * Já vem conferido pelo AuthenticationMiddleware: conta existente, ativa e
-     * não excluída, lida do banco nesta requisição.
+     * não excluída, lida do banco nesta requisição. CPF e telefone não vêm
+     * decifrados: só a tela que precisa deles os pede ao repositório.
      *
      * @return array<string, mixed>|null
      */

@@ -353,11 +353,15 @@ final class AccountController
     {
         $servico = $this->service();
 
+        // CPF e telefone não vêm decifrados na leitura do middleware: a tela
+        // que os mostra pede a ficha completa.
+        $ficha = $servico->profile((int) $usuario['id']) ?? $usuario;
+
         $this->render('profile', self::TITLES['dados'], [
             'usuario' => $usuario,
             'aba' => 'dados',
-            'cpf' => $servico->cpfLabel((string) $usuario['cpf']),
-            'telefone' => $servico->phoneLabel((string) $usuario['phone']),
+            'cpf' => $servico->cpfLabel((string) ($ficha['cpf'] ?? '')),
+            'telefone' => $servico->phoneLabel((string) ($ficha['phone'] ?? '')),
             'errors' => $erros,
             'old' => $antigo,
         ]);

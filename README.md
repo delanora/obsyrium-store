@@ -8,7 +8,7 @@ Este repositório contém o código-fonte da aplicação, scripts de banco de da
 
 ### 1.1 Estado atual (28/11/2026)
 
-A loja está funcional de ponta a ponta: vitrine com hero gerenciável, catálogo com filtros e busca, página de produto, páginas institucionais, cadastro/login/redefinição de senha, área do cliente com endereços e LGPD, carrinho, checkout, pedidos com estoque e histórico, painel administrativo completo, frete pelo Melhor Envio com a tabela por estado como plano B e avisos por e-mail. A suíte automatizada tem 230 testes e 2.241 asserções (seção 41).
+A loja está funcional de ponta a ponta: vitrine com hero gerenciável, catálogo com filtros e busca, página de produto, páginas institucionais, cadastro/login/redefinição de senha, área do cliente com endereços e LGPD, carrinho, checkout, pedidos com estoque e histórico, painel administrativo completo, frete pelo Melhor Envio com a tabela por estado como plano B e avisos por e-mail. A suíte automatizada tem 247 testes e 2.320 asserções (seção 41). A camada de endurecimento da Fase 8 está aplicada: cabeçalhos de segurança, sessão com modo estrito e expiração, cadastro sem confirmar e-mail ou CPF e cifra amarrada ao contexto (seção 9).
 
 O que falta está no roadmap de desenvolvimento, mantido fora do repositório: pagamento (Fase 6), domínio próprio para o e-mail da marca (Fase 6) e endurecimento e retenção de dados (Fase 8).
 
@@ -132,7 +132,7 @@ O document root aponta para `public/`, nunca para a raiz do repositório, confor
 
 - Virtual host: `/etc/apache2/sites-available/obsyrium-store.conf`, habilitado como `/etc/apache2/sites-enabled/obsyrium-store.conf`.
 - `DocumentRoot /var/www/html/obsyrium-store/public`.
-- `ServerName obsyrium-store.local` e `ServerAlias obsyrium.local` — nomes provisórios, sem DNS configurado; o acesso atual é pelo IP `10.8.0.9`.
+- `ServerName obsyrium-store.local` e `ServerAlias obsyrium.local` — nomes provisórios, sem DNS configurado; o acesso atual é pelo IP interno da VM, fora deste documento.
 - `<Directory>` do document root com `Options +FollowSymLinks -Indexes` e `AllowOverride All`, permitindo `.htaccess` para o roteamento por front controller.
 - Logs próprios em `/var/log/apache2/obsyrium-store-access.log` e `/var/log/apache2/obsyrium-store-error.log`.
 - O site padrão `000-default` (`DocumentRoot /var/www/html`) está desabilitado, para que a porta 80 sirva somente o projeto.
@@ -161,7 +161,7 @@ Rollback do virtual host: `a2dissite obsyrium-store && a2ensite 000-default && a
 - Escuta somente em `127.0.0.1:3306` (`bind-address = 127.0.0.1`), sem exposição na rede.
 - `datadir` em `/var/lib/mysql/`.
 - Autenticação do usuário `root` do SGBD via soquete Unix (`unix_socket`), sem senha em texto plano.
-- Banco `obsyrium_store` criado com `utf8mb4` / `utf8mb4_unicode_ci` e usuário dedicado `obsyrium`@`localhost`, com privilégios restritos ao próprio banco (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `INDEX`, `DROP`, `REFERENCES`, `CREATE TEMPORARY TABLES`, `LOCK TABLES`). A senha existe apenas no `.env` da VM (permissão `640`, dono `root:www-data`) e nunca deve ser versionada ou exibida.
+- Banco `obsyrium_store` criado com `utf8mb4` / `utf8mb4_unicode_ci` e um usuário dedicado do banco, com privilégios restritos a esse schema (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `INDEX`, `DROP`, `REFERENCES`, `CREATE TEMPORARY TABLES`, `LOCK TABLES`). O nome e a senha ficam só no `.env` da VM (permissão `640`, dono do processo web) e nunca são versionados nem exibidos.
 - A conexão usa PDO com `utf8mb4`, `ERRMODE_EXCEPTION`, `FETCH_ASSOC` e `EMULATE_PREPARES` desligado, montada por `config/Database.php` e entregue por `app/Database/Connection.php`.
 
 ### 5.3 Proxy
@@ -278,7 +278,12 @@ Controllers devem permanecer pequenos. Regras de negócio não devem ser duplica
 - Dados pessoais sensíveis (CPF, telefone e endereço) ficam cifrados em repouso com AES-256-GCM em `App\Support\Crypto`. A chave vive em `APP_KEY`, nunca no repositório.
 - O CPF é conferido (11 dígitos e dígitos verificadores) em `App\Support\Cpf` **antes** de ser cifrado: como o banco só guarda o texto cifrado, não existe validação de formato por `CHECK` na coluna.
 - Formulários de escrita usam token CSRF por sessão (`App\Support\Csrf`), comparado com `hash_equals`; envio sem token recebe 403.
-- A sessão usa cookie `HttpOnly` e `SameSite=Lax` (`Secure` sob HTTPS) e o identificador é regenerado no login com `session_regenerate_id(true)`.
+- A sessão usa cookie `HttpOnly` e `SameSite=Lax` (`Secure` sob HTTPS) e o identificador é regenerado no login com `session_regenerate_id(true)`. `session.use_strict_mode` está ligado: identificador que o servidor não emitiu é descartado, então um id inventado no cookie não abre sessão.
+- A sessão expira por inatividade (2 h) e por vida máxima (12 h). Passado o prazo, o conteúdo é descartado e o identificador é trocado — nada da sessão vencida sobrevive. O relógio reinicia no login.
+- Sob HTTPS o cookie se chama `__Host-obsyrium_session`: o prefixo `__Host-` só é aceito pelo navegador com `Secure`, `Path=/` e sem `Domain`, o que impede um subdomínio de escrever o cookie da loja.
+- Toda resposta sai com `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` e `Cross-Origin-Opener-Policy`, inclusive as páginas de erro; `Strict-Transport-Security` só vai quando a requisição já é HTTPS. A política de conteúdo não permite script embutido — os dois scripts que viviam no HTML foram para `public/assets/js/boot.js` e `checkout.js`.
+- A cifra amarra cada campo ao seu contexto (`users.cpf`, `users.phone`, `addresses.street`, `orders.address.recipient`, `settings.secret`) por AAD: o texto cifrado de um campo não abre em outro. Gravações anteriores à mudança continuam legíveis pela leitura sem contexto.
+- CPF e telefone só são decifrados onde aparecem: a leitura de sessão e a do login não os abrem; a tela "Meus dados" e a exportação da LGPD pedem a ficha completa.
 - Campos cifrados que precisam de unicidade ou busca (o CPF) recebem um índice cego (HMAC-SHA256) no lugar do valor em texto puro.
 - Hash de senha não é cifra: uma vez gravado, não existe caminho de volta para a senha original.
 - Proteger formulários e operações de alteração com tokens CSRF.
@@ -291,7 +296,30 @@ Controllers devem permanecer pequenos. Regras de negócio não devem ser duplica
 - Não registrar senhas, tokens ou dados sensíveis nos logs.
 - Nenhum erro pode expor stack trace, caminho interno, SQL ou credencial ao usuário: `display_errors` fica desligado e exceções e erros fatais são registrados em `storage/logs/app.log`, com resposta apenas das páginas genéricas de `resources/views/errors/`.
 - Validar a autenticidade de notificações recebidas de serviços externos.
-- O login tem bloqueio temporário: 5 falhas por conta ou 20 por IP em 15 minutos travam novas tentativas até a falha mais antiga da janela expirar. O recorte de tempo usa `NOW()` do banco, não o relógio do PHP — os dois podem estar em fusos diferentes. Um login bem-sucedido limpa as falhas da conta.
+- O login tem bloqueio temporário por par conta + origem: 5 falhas do mesmo e-mail no mesmo IP em 15 minutos travam novas tentativas até a falha mais antiga da janela expirar. O IP acumula 20 falhas de qualquer conta e a conta sozinha só bloqueia em 30 — um limite por conta seria um ataque barato, porque qualquer pessoa travaria o login de outra errando a senha cinco vezes. O recorte de tempo usa `NOW()` do banco, não o relógio do PHP — os dois podem estar em fusos diferentes. Um login bem-sucedido limpa as falhas da conta.
+- E-mail inexistente e senha errada gastam o mesmo tempo: quando a conta não existe, o login confere a senha contra um hash Argon2id falso (`Password::DUMMY_HASH`) antes de responder. Sem isso, a resposta rápida denunciaria quem tem conta.
+- O cadastro responde a mesma frase quando o e-mail ou o CPF já pertencem a uma conta ("Não foi possível criar a conta com estes dados. Se você já tem conta, entre ou recupere a senha."), sem dizer qual dos dois repetiu. Dez cadastros válidos por IP em uma hora são o limite; tentativa com campo inválido não gasta cota.
+- Em produção, `APP_DEBUG` fica desligado e `zend.exception_ignore_args` entra ligado: argumentos de função (senha, token em memória) não aparecem no trace do log. Com `APP_DEBUG=true` o trace completo é gravado, o que serve só ao ambiente local.
+- `.htaccess` na raiz do repositório nega todo acesso: o document root é `public/`, e se alguém apontar o site para a raiz por engano o Apache não serve `.env`, código, log nem upload.
+
+### 9.1 Retenção de dados
+
+O que a loja guarda, para quê e por quanto tempo. Tudo abaixo é o comportamento atual do código; prazos legais e a redação da política de privacidade ficam com a loja.
+
+| Dado | Onde | Por quê | Saída |
+|---|---|---|---|
+| Nome, e-mail, CPF e telefone | `users` | Cadastro, login, nota e atendimento | CPF e telefone cifrados; excluir a conta anonimiza na hora |
+| Endereços de entrega | `addresses` | Reuso no checkout | Apagados na exclusão da conta; cifrados |
+| Pedidos, itens e histórico | `orders`, `order_items`, `order_events` | Registro comercial e fiscal | Mantidos; na exclusão da conta o cliente e o endereço são anonimizados, itens e valores permanecem |
+| Senha | `users.password` | Login | Só o hash Argon2id; apagado na anonimização |
+| Falhas de login | `login_attempts` | Bloqueio por tentativas | Apagadas automaticamente após 24 h |
+| Cadastros por IP | `registration_attempts` | Limite do cadastro | Apagados automaticamente após 24 h |
+| Links de redefinição | `password_resets` | Recuperação de senha | Token de uso único, vence em `PASSWORD_RESET_TTL_MINUTES` |
+| Mensagens de contato e ideias | `contact_messages` | Atendimento | Ficam até a lixeira/exclusão manual no painel |
+| Tokens do Melhor Envio | `settings` | Cotação de frete | Cifrados; desconectar apaga |
+| Logs | `storage/logs/app.log` | Diagnóstico | Sem senha, token ou dado de cartão; rotação ainda pendente |
+
+A exportação da LGPD entrega conta, endereços e pedidos em JSON, e a exclusão não apaga a linha do cliente: ela anonimiza, porque o pedido precisa continuar existindo como registro comercial.
 
 ## 10. Pagamentos e operações assíncronas
 
@@ -320,6 +348,7 @@ Regras mínimas:
 - Tabelas atuais: `categories`, `products`, `product_variants`, `stock`, `stock_movements`, `product_images`, `users`, `addresses`, `carts`, `cart_items`, `login_attempts` e `migrations`.
 - `carts` guarda um carrinho aberto por cliente (chave única em `user_id`) e `cart_items` um item por variação, com a quantidade. O preço não é copiado para o carrinho: o total é sempre lido de `products.price_cents`, e é o pedido que guarda o preço praticado no fechamento.
 - `login_attempts` guarda só as falhas de login: o e-mail entra como índice cego (HMAC) e o IP em texto puro, porque é a chave do bloqueio por origem. Registros com mais de 24 horas são apagados a cada nova falha.
+- `registration_attempts` guarda só o IP e o momento dos cadastros que passaram da validação dos campos — nenhum dado do formulário —, para o limite de dez por hora. Linhas com mais de 24 horas são apagadas a cada novo cadastro.
 - Em `users`, o CPF e o telefone são gravados cifrados (`cpf_encrypted`, `phone_encrypted`) e o CPF tem um índice cego único (`cpf_index`) para a regra de unicidade e para busca. A conferência dos dígitos verificadores é feita em `App\Support\Cpf`, antes de cifrar — o banco não tem como validar o formato. `password` guarda apenas o hash de `password_hash()` com Argon2id. O e-mail é único e comparado sem diferenciar maiúsculas.
 - `addresses` guarda os endereços de entrega do cliente para reuso: rua, número, complemento, bairro, cidade e destinatário cifrados; CEP e UF em texto puro porque alimentam o cálculo de frete; `is_default` marca o endereço preferido e `deleted_at` permite remover sem perder histórico.
 - Preços ficam em centavos (`price_cents`, `compare_price_cents`) para não depender de arredondamento de `float`. O estoque é por variação de tamanho e `stock.reserved` guarda unidades presas em carrinho/checkout.
@@ -343,7 +372,8 @@ A suíte cobre autenticação, autorização, cálculo de valores, estoque, pedi
 - Utilizar usuário de sistema dedicado para a aplicação.
 - Conceder permissões mínimas necessárias.
 - Manter backups do banco de dados e dos arquivos persistentes.
-- Desabilitar `APP_DEBUG` em produção.
+- Manter `APP_DEBUG` desligado em produção: com ele desligado, o trace do log não carrega argumentos de função (`zend.exception_ignore_args`).
+- Manter `AllowOverride` restrito ao `public/`: o `.htaccess` de roteamento só é necessário ali; nas demais pastas, `AllowOverride None` evita que um arquivo enviado passe a valer como configuração.
 - Registrar procedimento de rollback para deploys e migrations.
 - Não executar migrations destrutivas sem backup e plano de reversão.
 
@@ -488,14 +518,15 @@ Rota `GET /produto/{slug}`, atendida por `App\Controllers\ProductController::sho
 | `/logout` | POST | Encerra a sessão |
 
 - `App\Controllers\AuthController` é fino: valida CSRF, chama `App\Services\AuthService` e renderiza. A regra fica no serviço, o acesso ao banco em `App\Repositories\UserRepository`.
-- Cadastro exige nome, CPF válido, telefone com DDD, e-mail, senha de 8+ caracteres, confirmação e aceite dos termos. O aceite é gravado em `terms_accepted_at`.
+- Cadastro exige nome, CPF válido, telefone com DDD, e-mail, senha de 8+ caracteres, confirmação e aceite dos termos. O aceite é gravado em `terms_accepted_at`. E-mail ou CPF já cadastrado recebem a mesma frase genérica, sem dizer qual dos dois repetiu, e cada IP tem dez cadastros válidos por hora (`RegistrationThrottle`).
 - CPF e telefone são normalizados (só dígitos) e cifrados antes de ir para o banco; o CPF ganha um índice cego para a regra de unicidade.
 - No formulário, os dois campos têm máscara aplicada por `site.js` enquanto a pessoa digita: `data-cpf-mask` mostra `000.000.000-00` e `data-phone-mask` monta `(11) 99999-9999`. Os separadores são só enfeite — o valor formatado vai no POST e o servidor fica com os dígitos.
-- Login compara a senha com `password_verify` e reaproveita `password_needs_rehash` para atualizar o hash Argon2id quando necessário. Mensagem de erro é sempre "E-mail ou senha inválidos." — não revela se o e-mail existe.
-- `App\Support\Session` cuida do cookie (`HttpOnly`, `SameSite=Lax`, `Secure` sob HTTPS) e regenera o identificador no login. Contas com `is_active = 0` ou `deleted_at` preenchido não entram.
+- Login compara a senha com `password_verify` e reaproveita `password_needs_rehash` para atualizar o hash Argon2id quando necessário. Mensagem de erro é sempre "E-mail ou senha inválidos." — não revela se o e-mail existe. Quando ele não existe, a senha é conferida contra `Password::DUMMY_HASH` para a resposta gastar o mesmo tempo.
+- `App\Support\Session` cuida do cookie (`HttpOnly`, `SameSite=Lax`, `Secure` sob HTTPS, prefixo `__Host-` sob HTTPS), liga `session.use_strict_mode` e regenera o identificador no login. A sessão morre depois de 2 h sem uso ou 12 h de vida, e o relógio reinicia no login. Contas com `is_active = 0` ou `deleted_at` preenchido não entram.
 - **Middleware central de autenticação**: `App\Middleware\AuthenticationMiddleware` roda no front controller (`public/index.php`), depois de `Session::start()` e antes do router. Ele lê `user_id` e `admin_id` da sessão, relê as duas contas no banco e encerra a sessão do lado que não vale mais — cliente inexistente, `is_active = 0` ou `deleted_at` preenchido, administrador inexistente ou inativo. O resultado fica em `App\Support\Auth`, e é de lá que `AuthService::currentUser()`, `AdminAuthService::currentAdmin()` e as guardas de `AccountController` e `AdminController` leem, sem consultar o banco de novo. Sem sessão aberta, o middleware não abre conexão nem faz consulta. Assim, desativar uma conta ou excluí-la no painel derruba o acesso na requisição seguinte, mesmo com o cookie antigo.
 - O token CSRF é trocado no login (`Csrf::rotate()` dentro de `Session::login`): um token obtido no formulário de login não vale para o logout depois de autenticado.
-- `App\Services\LoginThrottle` aplica o bloqueio: 5 falhas por conta, 20 por IP, janela de 15 minutos, chaveada pelo índice cego do e-mail e pelo IP de origem.
+- `App\Services\LoginThrottle` aplica o bloqueio: 5 falhas por par conta + IP, 20 por IP e 30 por conta, janela de 15 minutos, chaveada pelo índice cego do e-mail e pelo IP de origem.
+- `App\Services\RegistrationThrottle` limita o cadastro a dez tentativas válidas por IP em uma hora; a resposta não distingue e-mail ou CPF já existentes.
 - O cabeçalho mostra "entrar" para visitante e um botão de sair (POST com CSRF) para quem está conectado. Mensagens de retorno usam flash e aparecem no topo do conteúdo.
 - Estilo em `public/assets/css/auth.css` (card, campos, erros) e a mensagem flash em `layout.css`.
 - **Porta do checkout**: `/login?compra=1` renderiza `resources/views/auth/checkout-gate.php` — o título "Para prosseguir com a compra você deve fazer o login ou cadastrar-se" e dois cards lado a lado (login e cadastro), sem aviso de erro. Os dois formulários postam em `/login?compra=1` e `/cadastro?compra=1`; `AuthController::compraPedida()` lê a flag e, depois de autenticar ou criar a conta, manda direto para `/checkout`.
@@ -746,7 +777,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 ## 32. SEO do site
 
 - **Título e descrição**: cada controller público passa `$title`, `$metaDescription` e `$canonical` para `resources/views/layouts/site.php`, que só imprime o que veio. `Seo::description()` tira as tags, junta os espaços, corta em 160 caracteres e cai no texto padrão quando não há conteúdo — produto sem descrição usa "nome em material, na cor X".
-- **Canônica e endereço base**: `Seo::canonical()` monta o endereço absoluto com `APP_URL` do `.env` (hoje `http://10.8.0.9`), sem nada fixo no código. Mudou o domínio, muda o `.env` e o sitemap inteiro acompanha.
+- **Canônica e endereço base**: `Seo::canonical()` monta o endereço absoluto com `APP_URL` do `.env` (o endereço da VM, no ambiente local), sem nada fixo no código. Mudou o domínio, muda o `.env` e o sitemap inteiro acompanha.
 - **`robots.txt` e `sitemap.xml`**: vêm do `SitemapController` (`GET /robots.txt` e `GET /sitemap.xml`), não de arquivos em `public/`, porque o `Sitemap:` do robots precisa do endereço base. O robots bloqueia `/admin`, `/carrinho`, `/checkout`, `/conta`, `/pedido`, `/login` e `/cadastro`. O sitemap lista home, catálogo, contato, as seis institucionais, as categorias ativas (a filha sob o caminho da mãe) e os produtos ativos, com `lastmod`; `SitemapService` deixa de fora categoria fora do ar, filha de categoria fora do ar e produto fora do ar.
 - **Dados estruturados**: a página do produto imprime um `<script type="application/ld+json">` no formato schema.org/Product — nome, descrição, fotos absolutas, marca e a oferta (BRL, preço com dois decimais, `InStock`/`OutOfStock` conforme o estoque somado). O bloco sai de `Seo::product()`.
 - **Telas de passagem**: carrinho, checkout, conta e login/cadastro levam `$metaRobots = 'noindex, follow'`, porque não têm por que aparecer na busca.
@@ -857,7 +888,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (230 testes, 2.241 asserções)**:
+- **Cobertura atual (247 testes, 2.320 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
   - **Conta**: perfil com telefone normalizado e telefone apagado, recusa de nome/telefone inválidos, troca de e-mail com senha atual e unicidade, troca de senha com senha atual e recusa de repetir a antiga, primeiro endereço principal, posse do endereço em edição/remoção, troca do principal e promoção de outro ao remover o principal. Pela HTTP, `/conta`, `/conta/compras` e `/conta/enderecos` sem sessão caem em `/login`; exclusão e exportação sem CSRF ou com token errado respondem 403 sem alterar conta, endereço ou carrinho; exportação com CSRF entrega o JSON sem o hash da senha.
@@ -873,7 +904,9 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Checkout (HTTP real)**: visitante sem item volta ao carrinho e com item cai em `/login?compra=1`; POST sem token ou com token errado responde 403 sem criar pedido nem esvaziar o carrinho; POST válido grava o pedido com totais e baixa de estoque, esvazia o carrinho, redireciona para `/pedido/{número}/confirmacao` e dispara o aviso de pedido recebido pelo SMTP local; a confirmação abre para o dono, responde 404 para outro cliente e 303 para quem não está logado.
 - **Upload de imagens (HTTP real, multipart)**: foto de produto grava arquivo com nome sorteado, linha com descrição automática e posição, recusa conteúdo que não é imagem e o nono envio, atualiza a descrição respeitando o limite de 160 caracteres, sobe e desce a ordem e apaga linha e arquivo juntos; foto do topo cria o slide ativo, apaga só o que o teste criou e recusa o sétimo envio.
 - **E-mails transacionais (SMTP local)**: pedido recebido com itens, subtotal, entrega, total e link de compras; pagamento aprovado; envio com e sem código de rastreio; cancelamento pela loja (motivo e devolução) e pelo cliente (sem cobrança); entrega; conta criada com o endereço de acesso; SMTP sem configuração e conexão recusada viram mensagem genérica, sem vazar host ou porta.
-- **Criptografia e CPF**: ida e volta do texto cifrado com versão de chave e nonce novo a cada gravação, payload adulterado/truncado/sem versão e versão de chave desconhecida recusados, índice cego determinístico e separado por contexto, `cpfIndex` ignorando pontuação, `decodeKey` recusando chaves fora de 32 bytes e `generateKey` gerando chave utilizável; validação de CPF com e sem pontuação, dígito verificador errado, dígitos repetidos e tamanho inválido, além de `digits` e `format`.
+- **Criptografia e CPF**: ida e volta do texto cifrado com versão de chave e nonce novo a cada gravação, payload adulterado/truncado/sem versão e versão de chave desconhecida recusados, texto cifrado com contexto abrindo só no próprio campo e gravação antiga sem contexto ainda legível, índice cego determinístico e separado por contexto, `cpfIndex` ignorando pontuação, `decodeKey` recusando chaves fora de 32 bytes e `generateKey` gerando chave utilizável; validação de CPF com e sem pontuação, dígito verificador errado, dígitos repetidos e tamanho inválido, além de `digits` e `format`.
+- **Cabeçalhos de segurança (HTTP)**: vitrine, 404 e login do painel com a mesma política de conteúdo, `nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy` e `Cross-Origin-Opener-Policy`; HSTS ausente sob HTTP; nenhum `<script>` executável sem `src` no HTML.
+- **Cadastro e sessão (endurecimento)**: mesma resposta para e-mail e CPF repetidos (sem gravar a segunda conta), limite de dez cadastros válidos por IP e cota não gasta por campo inválido, hash falso nunca aceitando senha; modo estrito de sessão, cookie com prefixo `__Host-` sob HTTPS, expiração por inatividade e por vida máxima com identificador novo, e relógio reiniciado no login.
 - **Catálogo e vitrine (serviço)**: só produto ativo entra; categoria principal traz as filhas e deixa as irmãs de fora; subcategoria é exata e a de outra mãe é ignorada; filtros de tamanho (exigindo saldo), cor e disponibilidade; faixa de preço lida como dinheiro, com pontas trocadas quando invertidas e zero valendo "sem limite"; busca em nome, cor, material, descrição e nome da categoria, com `%` e `_` procurados como texto; ordenação por novidades, preço e nome; paginação com página fora do intervalo caindo na última; contagem da árvore contando uma vez o produto ligado à mãe e à filha; menor/maior preço e total só de ativos; estado preso à categoria do caminho.
 - **Vitrine (HTTP real)**: `/catalogo?categoria=` responde 301 para `/categoria/{slug}` levando o resto da query e descartando a página; subcategoria pedida só pela filha responde 301 para o caminho com a mãe; mãe errada, categoria inexistente e categoria desativada respondem 404; produto ativo abre com estoque por tamanho e etiqueta de últimas unidades, esgotado mostra o aviso e produto descontinuado ou inexistente responde 404; catálogo filtra por cor e mostra o estado vazio da busca; home mostra só as fotos ativas do topo, na ordem da coluna, e a vitrine fica nas oito mais novas.
 - **Páginas institucionais**: conteúdo lido do banco (título, introdução, blocos, lista e link) e página sem linha respondendo 404; `renderBody` separando parágrafos e linhas, montando listas, transformando link interno, externo e âncora em `<a>`, escapando HTML antes de qualquer tag e deixando `javascript:` e `data:` como texto; blocos na ordem gravada.

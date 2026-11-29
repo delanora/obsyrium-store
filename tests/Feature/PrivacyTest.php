@@ -113,7 +113,7 @@ final class PrivacyTest extends TestCase
         $this->assertNotNull($linha['deleted_at']);
         $this->assertFalse(password_verify(Fixtures::PASSWORD, (string) $linha['password']));
 
-        $usuarioDepois = (new UserRepository($this->pdo))->findById($usuario);
+        $usuarioDepois = (new UserRepository($this->pdo))->findSensitiveById($usuario);
 
         $this->assertSame('', $usuarioDepois['cpf']);
         $this->assertSame('', $usuarioDepois['phone']);

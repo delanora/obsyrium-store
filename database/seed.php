@@ -7,8 +7,11 @@ declare(strict_types=1);
  *
  *   php database/seed.php
  *
- * Recusa rodar com APP_ENV=production. Limpa as tabelas da vitrine antes de
- * inserir, então serve para ambiente local, nunca para dados reais.
+ * Só roda com o ambiente declarado: sem APP_ENV (ou com valor fora de
+ * local/development), o script para antes de tocar no banco. Ele limpa as
+ * tabelas da vitrine antes de inserir, então serve para ambiente local, nunca
+ * para dados reais. O padrão de antes — considerar local quando a variável
+ * faltava — fazia um arquivo .env copiado pela metade apagar a base de pé.
  */
 
 use App\Database\Connection;
@@ -18,8 +21,15 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 Env::load(dirname(__DIR__) . '/.env');
 
-if (Env::get('APP_ENV', 'local') === 'production') {
-    fwrite(STDERR, 'Seeder bloqueado: APP_ENV=production.' . PHP_EOL);
+$ambiente = Env::get('APP_ENV');
+
+if ($ambiente === null || $ambiente === '') {
+    fwrite(STDERR, 'Seeder bloqueado: APP_ENV não definido. Declare APP_ENV=local no .env.' . PHP_EOL);
+    exit(1);
+}
+
+if (!in_array($ambiente, ['local', 'development'], true)) {
+    fwrite(STDERR, 'Seeder bloqueado: APP_ENV=' . $ambiente . ' (esperado local ou development).' . PHP_EOL);
     exit(1);
 }
 

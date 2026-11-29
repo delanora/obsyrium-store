@@ -43,6 +43,17 @@ final class AccountService
     }
 
     /**
+     * Ficha do perfil com CPF e telefone decifrados. Só a tela "Meus dados"
+     * precisa desses campos; o resto do sistema usa a leitura sem eles.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function profile(int $id): ?array
+    {
+        return $this->users->findSensitiveById($id);
+    }
+
+    /**
      * @return array<int, array<string, mixed>>
      */
     public function addressesFor(int $userId): array

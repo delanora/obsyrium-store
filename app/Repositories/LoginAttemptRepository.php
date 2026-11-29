@@ -7,7 +7,7 @@ namespace App\Repositories;
 use PDO;
 
 /**
- * Falhas de login por conta (índice cego do e-mail) e por IP.
+ * Falhas de login por conta (índice cego do e-mail), por par conta + IP e por IP.
  *
  * As janelas de tempo usam o relógio do banco (`NOW()`), não o do PHP: os dois
  * podem estar em fusos diferentes, e um corte calculado no PHP poderia cair no
@@ -33,9 +33,21 @@ final class LoginAttemptRepository
     /**
      * @return array{total: int, idade: int|null} idade em segundos da falha mais antiga
      */
+    public function failuresFor(string $emailIndex, string $ip, int $janelaMinutos): array
+    {
+        return $this->count(
+            'email_index = :email_index AND ip = :ip',
+            [':email_index' => $emailIndex, ':ip' => $ip],
+            $janelaMinutos
+        );
+    }
+
+    /**
+     * @return array{total: int, idade: int|null}
+     */
     public function failuresByEmail(string $emailIndex, int $janelaMinutos): array
     {
-        return $this->count('email_index = :valor', $emailIndex, $janelaMinutos);
+        return $this->count('email_index = :email_index', [':email_index' => $emailIndex], $janelaMinutos);
     }
 
     /**
@@ -43,7 +55,7 @@ final class LoginAttemptRepository
      */
     public function failuresByIp(string $ip, int $janelaMinutos): array
     {
-        return $this->count('ip = :valor', $ip, $janelaMinutos);
+        return $this->count('ip = :ip', [':ip' => $ip], $janelaMinutos);
     }
 
     public function clearForEmail(string $emailIndex): void
@@ -63,12 +75,14 @@ final class LoginAttemptRepository
     }
 
     /**
-     * A condição é literal deste arquivo e a janela é um inteiro do código —
-     * nenhum dos dois vem da requisição.
+     * A condição e os nomes dos parâmetros são literais deste arquivo, e a
+     * janela é um inteiro do código — nada disso vem da requisição.
+     *
+     * @param array<string, string> $valores
      *
      * @return array{total: int, idade: int|null}
      */
-    private function count(string $condicao, string $valor, int $janelaMinutos): array
+    private function count(string $condicao, array $valores, int $janelaMinutos): array
     {
         $janela = max(1, $janelaMinutos);
 
@@ -80,7 +94,10 @@ final class LoginAttemptRepository
                 AND created_at >= DATE_SUB(NOW(), INTERVAL ' . $janela . ' MINUTE)'
         );
 
-        $consulta->bindValue(':valor', $valor);
+        foreach ($valores as $nome => $valor) {
+            $consulta->bindValue($nome, $valor);
+        }
+
         $consulta->execute();
 
         $linha = $consulta->fetch();

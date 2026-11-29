@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Repositories\AdminRepository;
 use App\Support\Auth;
+use App\Support\Password;
 use App\Support\Session;
 
 /**
@@ -45,7 +46,14 @@ final class AdminAuthService
 
         $admin = $this->admins->findByEmail($email);
 
-        if ($admin === null || !password_verify($senha, (string) $admin['password'])) {
+        if ($admin === null) {
+            Password::burnVerification($senha);
+            $this->throttle->recordFailure($email, $ip);
+
+            return 'E-mail ou senha inválidos.';
+        }
+
+        if (!password_verify($senha, (string) $admin['password'])) {
             $this->throttle->recordFailure($email, $ip);
 
             return 'E-mail ou senha inválidos.';

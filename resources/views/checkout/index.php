@@ -45,7 +45,7 @@ foreach ($opcoesPadrao as $opcao) {
 $freteAtual ??= $opcoesPadrao[0] ?? null;
 $freteCentavos = $freteAtual['price_cents'] ?? 0;
 ?>
-<section class="checkout">
+<section class="checkout" data-checkout-subtotal="<?= (int) $checkoutSubtotalCents ?>">
 	<div class="container checkout__inner">
 		<header class="checkout__header">
 			<p class="checkout__eyebrow">Checkout</p>
@@ -201,83 +201,4 @@ $freteCentavos = $freteAtual['price_cents'] ?? 0;
 	</div>
 </section>
 
-<script>
-(function () {
-	const subtotal = <?= (int) $checkoutSubtotalCents ?>;
-	const freteValor = document.getElementById('checkout-shipping-value');
-	const totalValor = document.getElementById('checkout-total-value');
-
-	if (freteValor === null || totalValor === null) {
-		return;
-	}
-
-	const formatar = function (centavos) {
-		const reais = (centavos / 100).toFixed(2).replace('.', ',');
-		return 'R$ ' + reais.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-	};
-
-	const entregas = Array.prototype.slice.call(document.querySelectorAll('.checkout-shipping__radio'));
-	const enderecos = Array.prototype.slice.call(document.querySelectorAll('.checkout-address__radio'));
-
-	const pintar = function () {
-		const escolhida = entregas.filter(function (radio) { return radio.checked; })[0];
-
-		if (!escolhida) {
-			freteValor.textContent = 'Escolha a entrega';
-			totalValor.textContent = formatar(subtotal);
-			return;
-		}
-
-		freteValor.textContent = escolhida.dataset.priceLabel;
-		totalValor.textContent = formatar(subtotal + Number(escolhida.dataset.price));
-
-		const bloco = escolhida.closest('.checkout-shipping');
-		const nota = document.getElementById('checkout-shipping-note');
-
-		if (nota !== null) {
-			const texto = bloco !== null ? bloco.querySelector('.checkout-shipping__note') : null;
-			nota.textContent = texto !== null ? texto.textContent : '';
-			nota.parentElement.hidden = nota.textContent === '';
-		}
-	};
-
-	enderecos.forEach(function (endereco) {
-		endereco.addEventListener('change', function () {
-			entregas.forEach(function (radio) { radio.checked = false; });
-
-			const primeira = document.querySelector(
-				'.checkout-shipping[data-address="' + endereco.value + '"] .checkout-shipping__radio'
-			);
-
-			if (primeira !== null) {
-				primeira.checked = true;
-			}
-
-			document.querySelectorAll('.checkout-address').forEach(function (cartao) {
-				cartao.classList.toggle(
-					'checkout-address--escolhido',
-					cartao.querySelector('.checkout-address__radio') === endereco
-				);
-			});
-
-			pintar();
-		});
-	});
-
-	entregas.forEach(function (entrega) {
-		entrega.addEventListener('change', function () {
-			const endereco = document.querySelector(
-				'.checkout-address__radio[value="' + entrega.dataset.address + '"]'
-			);
-
-			if (endereco !== null) {
-				endereco.checked = true;
-			}
-
-			pintar();
-		});
-	});
-
-	pintar();
-})();
-</script>
+<script src="<?= $asset('/assets/js/checkout.js') ?>" defer></script>

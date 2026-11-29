@@ -6,10 +6,13 @@ namespace Tests\Feature;
 
 use App\Repositories\AdminRepository;
 use App\Repositories\LoginAttemptRepository;
+use App\Repositories\RegistrationAttemptRepository;
 use App\Repositories\UserRepository;
 use App\Services\AdminAuthService;
 use App\Services\AuthService;
 use App\Services\LoginThrottle;
+use App\Services\RegistrationThrottle;
+use App\Support\Password;
 use App\Support\Session;
 use Tests\Support\Fixtures;
 use Tests\Support\TestCase;
@@ -134,11 +137,67 @@ final class AuthTest extends TestCase
         $this->assertNull(Session::adminId());
     }
 
-    private function auth(): AuthService
+    public function testRegisterDoesNotRevealWhetherEmailOrCpfAlreadyExist(): void
+    {
+        $this->assertSame([], $this->auth()->register($this->registration()));
+
+        Session::logout();
+
+        $emailRepetido = $this->auth()->register($this->registration(['cpf' => '111.444.777-35']));
+        $cpfRepetido = $this->auth()->register($this->registration(['email' => 'outro@obsyrium.test']));
+
+        $this->assertSame($emailRepetido, $cpfRepetido, 'A resposta precisa ser a mesma para e-mail e CPF repetidos.');
+        $this->assertSame([
+            'email' => 'Não foi possível criar a conta com estes dados. Se você já tem conta, entre ou recupere a senha.',
+        ], $emailRepetido);
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM users')->fetchColumn());
+    }
+
+    public function testRegistrationIsRateLimitedPerIp(): void
+    {
+        $ip = '198.51.100.7';
+        $throttle = new RegistrationThrottle(new RegistrationAttemptRepository($this->pdo));
+
+        for ($tentativa = 1; $tentativa <= 10; $tentativa++) {
+            $throttle->record($ip);
+        }
+
+        $erros = $this->auth($throttle)->register($this->registration(), $ip);
+
+        $this->assertArrayHasKey('email', $erros);
+        $this->assertStringContainsString('Muitos cadastros', $erros['email']);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM users')->fetchColumn());
+    }
+
+    public function testRegistrationOnlySpendsQuotaWhenTheFormIsValid(): void
+    {
+        $ip = '198.51.100.8';
+        $throttle = new RegistrationThrottle(new RegistrationAttemptRepository($this->pdo));
+        $auth = $this->auth($throttle);
+
+        $auth->register($this->registration(['cpf' => '111.111.111-11']), $ip);
+
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM registration_attempts')->fetchColumn());
+
+        $this->assertSame([], $auth->register($this->registration(), $ip));
+
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM registration_attempts')->fetchColumn());
+    }
+
+    public function testDummyHashNeverMatchesARealPassword(): void
+    {
+        $this->assertStringStartsWith('$argon2id$', Password::DUMMY_HASH);
+        $this->assertFalse(password_verify(Fixtures::PASSWORD, Password::DUMMY_HASH));
+        $this->assertFalse(password_verify('outra-senha-qualquer', Password::DUMMY_HASH));
+    }
+
+    private function auth(?RegistrationThrottle $registrations = null): AuthService
     {
         return new AuthService(
             new UserRepository($this->pdo),
-            new LoginThrottle(new LoginAttemptRepository($this->pdo))
+            new LoginThrottle(new LoginAttemptRepository($this->pdo)),
+            null,
+            $registrations
         );
     }
 

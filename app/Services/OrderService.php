@@ -68,6 +68,12 @@ final class OrderService
      */
     private const REASON_MIN = 3;
 
+    /**
+     * Contexto da cifra do endereço copiado para o pedido. O mesmo valor na
+     * gravação e na leitura: o texto não abre em outro campo.
+     */
+    private const ADDRESS_CONTEXT = 'orders.address';
+
     private const REASON_LIMIT = 200;
 
     private const ORDER_COLUMNS = 'o.id,
@@ -298,11 +304,11 @@ final class OrderService
               WHERE user_id = :user"
         );
 
-        $consulta->bindValue(':recipient', Crypto::encrypt('Cliente removido'));
-        $consulta->bindValue(':street', Crypto::encrypt('Endereço removido'));
-        $consulta->bindValue(':numero', Crypto::encrypt('s/n'));
-        $consulta->bindValue(':district', Crypto::encrypt('-'));
-        $consulta->bindValue(':city', Crypto::encrypt('-'));
+        $consulta->bindValue(':recipient', Crypto::encrypt('Cliente removido', self::ADDRESS_CONTEXT . '.recipient'));
+        $consulta->bindValue(':street', Crypto::encrypt('Endereço removido', self::ADDRESS_CONTEXT . '.street'));
+        $consulta->bindValue(':numero', Crypto::encrypt('s/n', self::ADDRESS_CONTEXT . '.number'));
+        $consulta->bindValue(':district', Crypto::encrypt('-', self::ADDRESS_CONTEXT . '.district'));
+        $consulta->bindValue(':city', Crypto::encrypt('-', self::ADDRESS_CONTEXT . '.city'));
         $consulta->bindValue(':user', $userId, PDO::PARAM_INT);
         $consulta->execute();
     }
@@ -1035,19 +1041,19 @@ final class OrderService
         $consulta->bindValue(':total', $subtotal + $frete, PDO::PARAM_INT);
         $consulta->bindValue(':label', $endereco['label']);
         $consulta->bindValue(':shipping_label', $this->shippingLabel($opcao));
-        $consulta->bindValue(':recipient', Crypto::encrypt((string) $endereco['recipient']));
+        $consulta->bindValue(':recipient', Crypto::encrypt((string) $endereco['recipient'], self::ADDRESS_CONTEXT . '.recipient'));
         $consulta->bindValue(':postal_code', (string) $endereco['postal_code']);
-        $consulta->bindValue(':street', Crypto::encrypt((string) $endereco['street']));
-        $consulta->bindValue(':numero_endereco', Crypto::encrypt((string) $endereco['number']));
+        $consulta->bindValue(':street', Crypto::encrypt((string) $endereco['street'], self::ADDRESS_CONTEXT . '.street'));
+        $consulta->bindValue(':numero_endereco', Crypto::encrypt((string) $endereco['number'], self::ADDRESS_CONTEXT . '.number'));
 
         if ((string) $endereco['complement'] === '') {
             $consulta->bindValue(':complement', null, PDO::PARAM_NULL);
         } else {
-            $consulta->bindValue(':complement', Crypto::encrypt((string) $endereco['complement']));
+            $consulta->bindValue(':complement', Crypto::encrypt((string) $endereco['complement'], self::ADDRESS_CONTEXT . '.complement'));
         }
 
-        $consulta->bindValue(':district', Crypto::encrypt((string) $endereco['district']));
-        $consulta->bindValue(':city', Crypto::encrypt((string) $endereco['city']));
+        $consulta->bindValue(':district', Crypto::encrypt((string) $endereco['district'], self::ADDRESS_CONTEXT . '.district'));
+        $consulta->bindValue(':city', Crypto::encrypt((string) $endereco['city'], self::ADDRESS_CONTEXT . '.city'));
         $consulta->bindValue(':state', (string) $endereco['state']);
         $consulta->execute();
 
@@ -1310,15 +1316,15 @@ final class OrderService
             'total_cents' => (int) $linha['total_cents'],
             'address' => [
                 'label' => (string) $linha['ship_label'],
-                'recipient' => Crypto::decrypt((string) $linha['ship_recipient_encrypted']),
+                'recipient' => Crypto::decrypt((string) $linha['ship_recipient_encrypted'], self::ADDRESS_CONTEXT . '.recipient'),
                 'postal_code' => (string) $linha['ship_postal_code'],
-                'street' => Crypto::decrypt((string) $linha['ship_street_encrypted']),
-                'number' => Crypto::decrypt((string) $linha['ship_number_encrypted']),
+                'street' => Crypto::decrypt((string) $linha['ship_street_encrypted'], self::ADDRESS_CONTEXT . '.street'),
+                'number' => Crypto::decrypt((string) $linha['ship_number_encrypted'], self::ADDRESS_CONTEXT . '.number'),
                 'complement' => $linha['ship_complement_encrypted'] !== null
-                    ? Crypto::decrypt((string) $linha['ship_complement_encrypted'])
+                    ? Crypto::decrypt((string) $linha['ship_complement_encrypted'], self::ADDRESS_CONTEXT . '.complement')
                     : '',
-                'district' => Crypto::decrypt((string) $linha['ship_district_encrypted']),
-                'city' => Crypto::decrypt((string) $linha['ship_city_encrypted']),
+                'district' => Crypto::decrypt((string) $linha['ship_district_encrypted'], self::ADDRESS_CONTEXT . '.district'),
+                'city' => Crypto::decrypt((string) $linha['ship_city_encrypted'], self::ADDRESS_CONTEXT . '.city'),
                 'state' => (string) $linha['ship_state'],
             ],
             'items' => $itens,

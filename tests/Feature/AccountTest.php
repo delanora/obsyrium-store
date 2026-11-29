@@ -32,13 +32,16 @@ final class AccountTest extends TestCase
 
         $this->assertSame([], $erros);
 
-        $usuario = (new UserRepository($this->pdo))->findById($id);
+        // O telefone só sai decifrado na leitura que pede a ficha completa.
+        $usuario = (new UserRepository($this->pdo))->findSensitiveById($id);
 
         $this->assertSame('Ana Souza', $usuario['name']);
         $this->assertSame('11988887777', $usuario['phone']);
 
+        $this->assertArrayNotHasKey('phone', (new UserRepository($this->pdo))->findById($id));
+
         $this->assertSame([], $this->conta->saveProfile($id, ['name' => 'Ana Souza', 'phone' => '']));
-        $this->assertSame('', (new UserRepository($this->pdo))->findById($id)['phone']);
+        $this->assertSame('', (new UserRepository($this->pdo))->findSensitiveById($id)['phone']);
     }
 
     public function testProfileRejectsShortNameAndInvalidPhone(): void

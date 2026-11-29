@@ -59,7 +59,7 @@ abstract class HttpTestCase extends TestCase
      * @param array<string, string> $campos
      * @param array<string, array{name: string, type: string, content: string}> $arquivos
      *
-     * @return array{status: int, location: string, contentType: string, cookie: string, body: string}
+     * @return array{status: int, location: string, contentType: string, cookie: string, headers: array<string, string>, body: string}
      */
     protected function request(string $metodo, string $caminho, array $campos = [], array $arquivos = [], string $cookie = ''): array
     {
@@ -130,11 +130,22 @@ abstract class HttpTestCase extends TestCase
         $location = '';
         $contentType = '';
         $novoCookie = '';
+        $cabecalhosResposta = [];
 
         foreach ($http_response_header ?? [] as $linha) {
             if (preg_match('#^HTTP/\S+ (\d{3})#', $linha, $achado) === 1) {
                 $status = (int) $achado[1];
+                continue;
             }
+
+            $partes = explode(':', $linha, 2);
+
+            if (count($partes) !== 2) {
+                continue;
+            }
+
+            // Nome em minúsculas: os testes de cabeçalho leem como o navegador.
+            $cabecalhosResposta[strtolower(trim($partes[0]))] = trim($partes[1]);
 
             if (stripos($linha, 'Location:') === 0) {
                 $location = trim(substr($linha, 9));
@@ -154,6 +165,7 @@ abstract class HttpTestCase extends TestCase
             'location' => $location,
             'contentType' => $contentType,
             'cookie' => $novoCookie !== '' ? $novoCookie : $cookie,
+            'headers' => $cabecalhosResposta,
             'body' => (string) $corpo,
         ];
     }

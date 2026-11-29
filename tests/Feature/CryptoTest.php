@@ -79,6 +79,25 @@ final class CryptoTest extends TestCase
         Crypto::decrypt('v999:' . base64_encode(random_bytes(40)));
     }
 
+    public function testContextLocksThePayloadToItsField(): void
+    {
+        $cifrado = Crypto::encrypt('529.982.247-25', 'users.cpf');
+
+        $this->assertSame('529.982.247-25', Crypto::decrypt($cifrado, 'users.cpf'));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Não foi possível decifrar o dado');
+
+        Crypto::decrypt($cifrado, 'users.phone');
+    }
+
+    public function testPayloadWrittenWithoutContextStillOpensForAContextualRead(): void
+    {
+        $antigo = Crypto::encrypt('529.982.247-25');
+
+        $this->assertSame('529.982.247-25', Crypto::decrypt($antigo, 'users.cpf'));
+    }
+
     public function testBlindIndexIsDeterministicAndSeparatedByContext(): void
     {
         $primeiro = Crypto::blindIndex('52998224725', 'cpf');

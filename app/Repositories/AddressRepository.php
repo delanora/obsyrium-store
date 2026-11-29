@@ -21,6 +21,8 @@ use Throwable;
  */
 final class AddressRepository
 {
+    private const CONTEXT = 'addresses';
+
     private const COLUNAS = 'id, label, recipient_encrypted, postal_code, street_encrypted,
                     number_encrypted, complement_encrypted, district_encrypted, city_encrypted, state, is_default';
 
@@ -279,19 +281,19 @@ final class AddressRepository
     private function bindDados(PDOStatement $consulta, array $dados): void
     {
         $consulta->bindValue(':label', $dados['label']);
-        $consulta->bindValue(':recipient', Crypto::encrypt($dados['recipient']));
+        $consulta->bindValue(':recipient', Crypto::encrypt($dados['recipient'], self::CONTEXT . '.recipient'));
         $consulta->bindValue(':postal_code', $dados['postal_code']);
-        $consulta->bindValue(':street', Crypto::encrypt($dados['street']));
-        $consulta->bindValue(':number', Crypto::encrypt($dados['number']));
+        $consulta->bindValue(':street', Crypto::encrypt($dados['street'], self::CONTEXT . '.street'));
+        $consulta->bindValue(':number', Crypto::encrypt($dados['number'], self::CONTEXT . '.number'));
 
         if ($dados['complement'] === '') {
             $consulta->bindValue(':complement', null, PDO::PARAM_NULL);
         } else {
-            $consulta->bindValue(':complement', Crypto::encrypt($dados['complement']));
+            $consulta->bindValue(':complement', Crypto::encrypt($dados['complement'], self::CONTEXT . '.complement'));
         }
 
-        $consulta->bindValue(':district', Crypto::encrypt($dados['district']));
-        $consulta->bindValue(':city', Crypto::encrypt($dados['city']));
+        $consulta->bindValue(':district', Crypto::encrypt($dados['district'], self::CONTEXT . '.district'));
+        $consulta->bindValue(':city', Crypto::encrypt($dados['city'], self::CONTEXT . '.city'));
         $consulta->bindValue(':state', $dados['state']);
     }
 
@@ -305,15 +307,15 @@ final class AddressRepository
         return [
             'id' => (int) $linha['id'],
             'label' => (string) $linha['label'],
-            'recipient' => Crypto::decrypt((string) $linha['recipient_encrypted']),
+            'recipient' => Crypto::decrypt((string) $linha['recipient_encrypted'], self::CONTEXT . '.recipient'),
             'postal_code' => (string) $linha['postal_code'],
-            'street' => Crypto::decrypt((string) $linha['street_encrypted']),
-            'number' => Crypto::decrypt((string) $linha['number_encrypted']),
+            'street' => Crypto::decrypt((string) $linha['street_encrypted'], self::CONTEXT . '.street'),
+            'number' => Crypto::decrypt((string) $linha['number_encrypted'], self::CONTEXT . '.number'),
             'complement' => $linha['complement_encrypted'] !== null
-                ? Crypto::decrypt((string) $linha['complement_encrypted'])
+                ? Crypto::decrypt((string) $linha['complement_encrypted'], self::CONTEXT . '.complement')
                 : '',
-            'district' => Crypto::decrypt((string) $linha['district_encrypted']),
-            'city' => Crypto::decrypt((string) $linha['city_encrypted']),
+            'district' => Crypto::decrypt((string) $linha['district_encrypted'], self::CONTEXT . '.district'),
+            'city' => Crypto::decrypt((string) $linha['city_encrypted'], self::CONTEXT . '.city'),
             'state' => (string) $linha['state'],
             'is_default' => (int) $linha['is_default'] === 1,
         ];

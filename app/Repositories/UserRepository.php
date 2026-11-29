@@ -8,11 +8,18 @@ use App\Support\Crypto;
 use PDO;
 
 /**
- * Cliente da loja. Os campos sensíveis entram e saem daqui já tratados:
- * CPF e telefone são cifrados na gravação e decifrados na leitura.
+ * Cliente da loja.
+ *
+ * CPF e telefone são gravados cifrados com o contexto do campo, então o texto
+ * de um não abre no outro. A leitura padrão não decifra nada: o login e o
+ * middleware só precisam de e-mail, hash, situação e datas. Quem mostra CPF ou
+ * telefone na tela pede `findSensitiveById()`, e só ali a cifra é aberta.
  */
 final class UserRepository
 {
+    private const CPF_CONTEXT = 'users.cpf';
+    private const PHONE_CONTEXT = 'users.phone';
+
     public function __construct(private readonly PDO $pdo)
     {
     }
@@ -46,17 +53,20 @@ final class UserRepository
         );
 
         $consulta->bindValue(':name', $dados['name']);
-        $consulta->bindValue(':cpf', Crypto::encrypt($dados['cpf']));
+        $consulta->bindValue(':cpf', Crypto::encrypt($dados['cpf'], self::CPF_CONTEXT));
         $consulta->bindValue(':cpf_index', Crypto::cpfIndex($dados['cpf']));
         $consulta->bindValue(':email', $dados['email']);
         $consulta->bindValue(':password', $dados['password']);
-        $consulta->bindValue(':phone', Crypto::encrypt($dados['phone']));
+        $consulta->bindValue(':phone', Crypto::encrypt($dados['phone'], self::PHONE_CONTEXT));
         $consulta->execute();
 
         return (int) $this->pdo->lastInsertId();
     }
 
     /**
+     * Ficha sem dados pessoais decifrados: é o suficiente para autenticar e
+     * para a conferência de cada requisição.
+     *
      * @return array<string, mixed>|null
      */
     public function findByEmail(string $email): ?array
@@ -70,6 +80,38 @@ final class UserRepository
     public function findById(int $id): ?array
     {
         return $this->find('id = :valor', $id);
+    }
+
+    /**
+     * Ficha completa, com CPF e telefone decifrados. Usada apenas pela área do
+     * cliente e pela exportação da LGPD.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findSensitiveById(int $id): ?array
+    {
+        $consulta = $this->pdo->prepare(
+            'SELECT id, name, cpf_encrypted, email, password, phone_encrypted, is_active, deleted_at, created_at
+               FROM users
+              WHERE id = :valor
+              LIMIT 1'
+        );
+
+        $consulta->bindValue(':valor', $id, PDO::PARAM_INT);
+        $consulta->execute();
+
+        $linha = $consulta->fetch();
+
+        if ($linha === false) {
+            return null;
+        }
+
+        return $this->toUser($linha) + [
+            'cpf' => Crypto::decrypt((string) $linha['cpf_encrypted'], self::CPF_CONTEXT),
+            'phone' => $linha['phone_encrypted'] !== null
+                ? Crypto::decrypt((string) $linha['phone_encrypted'], self::PHONE_CONTEXT)
+                : '',
+        ];
     }
 
     /**
@@ -87,7 +129,7 @@ final class UserRepository
         if ($phone === null) {
             $consulta->bindValue(':phone', null, PDO::PARAM_NULL);
         } else {
-            $consulta->bindValue(':phone', Crypto::encrypt($phone));
+            $consulta->bindValue(':phone', Crypto::encrypt($phone, self::PHONE_CONTEXT));
         }
 
         $consulta->bindValue(':id', $id, PDO::PARAM_INT);
@@ -131,7 +173,7 @@ final class UserRepository
         );
 
         $consulta->bindValue(':name', 'Cliente removido');
-        $consulta->bindValue(':cpf', Crypto::encrypt(''));
+        $consulta->bindValue(':cpf', Crypto::encrypt('', self::CPF_CONTEXT));
         $consulta->bindValue(':cpf_index', bin2hex(random_bytes(32)));
         $consulta->bindValue(':email', $anonymousEmail);
         $consulta->bindValue(':password', password_hash(bin2hex(random_bytes(32)), PASSWORD_ARGON2ID));
@@ -162,7 +204,7 @@ final class UserRepository
     private function find(string $condicao, int|string $valor): ?array
     {
         $consulta = $this->pdo->prepare(
-            'SELECT id, name, cpf_encrypted, email, password, phone_encrypted, is_active, deleted_at, created_at
+            'SELECT id, name, email, password, is_active, deleted_at, created_at
                FROM users
               WHERE ' . $condicao . '
               LIMIT 1'
@@ -173,15 +215,19 @@ final class UserRepository
 
         $linha = $consulta->fetch();
 
-        if ($linha === false) {
-            return null;
-        }
+        return $linha === false ? null : $this->toUser($linha);
+    }
 
+    /**
+     * @param array<string, mixed> $linha
+     *
+     * @return array<string, mixed>
+     */
+    private function toUser(array $linha): array
+    {
         return [
             'id' => (int) $linha['id'],
             'name' => (string) $linha['name'],
-            'cpf' => Crypto::decrypt((string) $linha['cpf_encrypted']),
-            'phone' => $linha['phone_encrypted'] !== null ? Crypto::decrypt((string) $linha['phone_encrypted']) : '',
             'email' => (string) $linha['email'],
             'password' => (string) $linha['password'],
             'is_active' => (int) $linha['is_active'] === 1,

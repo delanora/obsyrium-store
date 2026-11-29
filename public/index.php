@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 
 use App\Middleware\AuthenticationMiddleware;
+use App\Middleware\SecurityHeaders;
 use App\Routing\Router;
 use App\Support\Session;
 use Config\Env;
@@ -23,6 +24,18 @@ ini_set('display_startup_errors', '0');
 ini_set('log_errors', '1');
 ini_set('error_log', $basePath . '/storage/logs/app.log');
 error_reporting(E_ALL);
+
+require $basePath . '/vendor/autoload.php';
+
+Env::load($basePath . '/.env');
+
+// Em produção os argumentos das funções ficam fora da exceção: um trace com
+// senha ou token que estava em memória não pode chegar ao log.
+$debug = Env::bool('APP_DEBUG', false);
+ini_set('zend.exception_ignore_args', $debug ? '0' : '1');
+
+// Antes de qualquer rota, inclusive das páginas de erro.
+(new SecurityHeaders())->send();
 
 $renderError = static function (int $status) use ($basePath): void {
     http_response_code($status);
@@ -43,16 +56,17 @@ set_error_handler(static function (int $severity, string $message, string $file 
     throw new ErrorException($message, 0, $severity, $file, $line);
 });
 
-set_exception_handler(static function (Throwable $exception) use ($renderError): void {
+set_exception_handler(static function (Throwable $exception) use ($renderError, $debug): void {
+    $trace = $debug ? PHP_EOL . $exception->getTraceAsString() : '';
+
     error_log(sprintf(
-        "[%s] %s: %s em %s:%d%s%s",
+        "[%s] %s: %s em %s:%d%s",
         date('c'),
         $exception::class,
         $exception->getMessage(),
         $exception->getFile(),
         $exception->getLine(),
-        PHP_EOL,
-        $exception->getTraceAsString()
+        $trace
     ));
 
     $renderError(500);
@@ -83,10 +97,6 @@ register_shutdown_function(static function () use ($renderError): void {
         $renderError(500);
     }
 });
-
-require $basePath . '/vendor/autoload.php';
-
-Env::load($basePath . '/.env');
 
 // A sessão começa aqui: cabeçalho, CSRF e mensagens dependem dela.
 Session::start();
