@@ -988,7 +988,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (269 testes, 2.679 asserções)**:
+- **Cobertura atual (271 testes, 2.716 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
   - **Conta**: perfil com telefone normalizado e telefone apagado, recusa de nome/telefone inválidos, troca de e-mail com senha atual e unicidade, troca de senha com senha atual e recusa de repetir a antiga, primeiro endereço principal, posse do endereço em edição/remoção, troca do principal e promoção de outro ao remover o principal. Pela HTTP, `/conta`, `/conta/compras` e `/conta/enderecos` sem sessão caem em `/login`; exclusão e exportação sem CSRF ou com token errado respondem 403 sem alterar conta, endereço ou carrinho; exportação com CSRF entrega o JSON sem o hash da senha.
@@ -1026,7 +1026,8 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Backup e restauro**: dump do banco de teste, banco esvaziado e restore devolvendo cliente, endereço, produto, preço e estoque; retenção deixando só o número configurado de arquivos; restore recusando o banco da loja sem `--force`; cópia para fora do servidor feita e falha de envio interrompendo o comando sem apagar o arquivo local.
 - **Ambiente de produção**: `bin/check-env.php` aprovando um `.env` completo e recusando debug ligado, URL sem HTTPS e usuário de migrations igual ao da aplicação.
 - **Seeder sem DDL**: seed rodando com o usuário da aplicação no banco de teste (duas vezes seguidas, sem `TRUNCATE`), preenchendo 2 categorias, 8 produtos, 40 variações e 40 linhas de estoque, e recusando um banco que não termina em `_test`/`_restore`.
-- **Papéis do painel**: operador abrindo dashboard, pedidos, estoque, clientes e mensagens, e recebendo 403 em catálogo, conteúdo, frete, equipe e auditoria; escrita no catálogo barrada mesmo com token CSRF válido; ajuste de estoque liberado; menu escondendo o que o papel não abre e mostrando o papel na barra; toda ação pública do `AdminController` com permissão declarada (teste por reflexão).
+- **Papéis do painel**: operador abrindo dashboard, pedidos, estoque, clientes e mensagens, e recebendo 403 em catálogo, conteúdo, frete, equipe e auditoria; escrita no catálogo barrada mesmo com token CSRF válido; ajuste de estoque liberado; menu escondendo o que o papel não abre e mostrando o papel na barra; toda ação pública do `AdminController` com permissão no mapa (teste por reflexão) e chamando `admin()` com essa mesma permissão (teste lendo o arquivo).
+- **Auditoria de produto**: criação de um modelo deixando linha `produto.criado` com o id do produto em `target_id`.
 - **Clientes no painel**: lista com busca, pedidos e total gasto; ficha com CPF e telefone mascarados (`***.***.***-25`, `(11) *****-8888`) sem o documento cru na página, endereço decifrado e pedidos; desativar mantendo a conta e reativar; cada mudança deixando linha na auditoria.
 - **Equipe e auditoria**: criação de acesso com papel e senha em hash, validação de nome, e-mail e senha, e-mail repetido recusado; troca de papel de outra pessoa registrada; ninguém desativa ou rebaixa a própria conta; auditoria listando e filtrando as ações com autor e IP.
 - **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`) e dos binários `mysqldump` e `mysql` para o teste de backup.
@@ -1044,7 +1045,9 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 
 O papel fica em `admins.role`. Contas criadas antes da migration `000035` continuam como `admin`.
 
-A permissão é por capacidade, não por rota: `App\Support\AdminRole` guarda o mapa ação → capacidade, e `AdminController::admin()` confere o papel da conta antes de qualquer leitura. Ação pública sem permissão declarada é negada — o teste `AdminPermissionTest` percorre o controller por reflexão e falha se aparecer uma ação sem mapa. O menu lateral usa as mesmas capacidades, então o link escondido é conveniência; a proteção está no controller.
+A permissão é por capacidade, não por rota: `App\Support\AdminRole` guarda o mapa ação → capacidade, e cada ação do `AdminController` chama `admin('<capacidade>')` de forma explícita antes de qualquer leitura. Quem lê o método vê o que ele exige, sem depender de pilha de chamadas.
+
+Dois testes cuidam do mapa: `AdminPermissionTest` percorre o controller por reflexão e falha se aparecer ação pública sem capacidade declarada; outro lê o arquivo e exige que cada ação chame `admin()` **com a capacidade do mapa**, para código e mapa não divergirem. O menu lateral usa as mesmas capacidades, então o link escondido é conveniência; a proteção está no controller.
 
 ### 42.2 Clientes
 
@@ -1056,4 +1059,4 @@ Desativar a conta grava `users.is_active = 0` sem apagar nada: o `Authentication
 
 `/admin/auditoria` mostra as ações gravadas em `admin_audit_logs`, com filtro por tipo. Cada linha guarda o autor (id e e-mail copiado), a ação, o alvo, a descrição, o IP e o horário. A tabela é só de acréscimo — nenhum fluxo do painel edita ou apaga um registro.
 
-O que entra hoje: mudança de situação e rastreio de pedido, ajuste de estoque, edição de produto, exclusão de categoria, ativação/desativação de cliente e as três ações de equipe (criação, papel e acesso). O registro só acontece depois de a mudança dar certo: tentativa recusada não gera linha.
+O que entra hoje: criação e edição de produto, mudança de situação e rastreio de pedido, ajuste de estoque, exclusão de categoria, ativação/desativação de cliente e as três ações de equipe (criação, papel e acesso). O registro só acontece depois de a mudança dar certo: tentativa recusada não gera linha.

@@ -101,6 +101,27 @@ final class AdminProductCrudHttpTest extends HttpTestCase
         $this->assertSame('Modelo criado com 1 foto.', $this->flash($editor['body']));
     }
 
+    public function testCreatingAProductIsAudited(): void
+    {
+        $painel = $this->page('/admin/estoque/novo', $this->adminCookie);
+
+        $resposta = $this->request('POST', '/admin/estoque/novo', array_merge($this->formulario(), [
+            'sizes' => ['P'],
+            '_token' => $painel['csrf'],
+        ]), [], $this->adminCookie);
+
+        $this->assertSame(303, $resposta['status']);
+
+        $id = (int) $this->pdo->query('SELECT id FROM products LIMIT 1')->fetchColumn();
+        $registro = $this->pdo->query('SELECT action, target_type, target_id, description FROM admin_audit_logs ORDER BY id DESC LIMIT 1')->fetch();
+
+        $this->assertIsArray($registro);
+        $this->assertSame('produto.criado', (string) $registro['action']);
+        $this->assertSame('produto', (string) $registro['target_type']);
+        $this->assertSame($id, (int) $registro['target_id']);
+        $this->assertStringContainsString('Produto #' . $id, (string) $registro['description']);
+    }
+
     public function testCreateProductValidatesFieldsBeforeWriting(): void
     {
         $painel = $this->page('/admin/estoque/novo', $this->adminCookie);

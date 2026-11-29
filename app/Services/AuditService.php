@@ -23,6 +23,7 @@ final class AuditService
         'pedido.situacao' => 'Situação do pedido',
         'pedido.rastreio' => 'Rastreio do pedido',
         'estoque.ajuste' => 'Estoque ajustado',
+        'produto.criado' => 'Produto criado',
         'produto.editado' => 'Produto editado',
         'categoria.apagada' => 'Categoria apagada',
         'cliente.situacao' => 'Situação do cliente',

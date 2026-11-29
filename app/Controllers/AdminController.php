@@ -38,9 +38,10 @@ use Throwable;
 /**
  * Painel da administração: login, dashboard, pedidos e estoque.
  *
- * Toda rota além do login passa por `admin()`, que confere a sessão de
- * administrador antes de qualquer leitura. Toda escrita exige CSRF e responde
- * com 303 para o navegador não repetir o envio.
+ * Toda rota além do login passa por `admin($permissao)`, que confere a sessão de
+ * administrador e a capacidade exigida pela ação antes de qualquer leitura.
+ * Toda escrita exige CSRF e responde com 303 para o navegador não repetir o
+ * envio.
  */
 final class AdminController
 {
@@ -84,7 +85,7 @@ final class AdminController
 
     public function dashboard(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('painel.ver');
 
         $this->render('dashboard', 'Dashboard — Administração Obsyrium', $admin, 'dashboard', [
             'resumo' => (new DashboardService(Connection::get()))->summary(),
@@ -93,7 +94,7 @@ final class AdminController
 
     public function orders(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('pedidos.ver');
 
         $pedidos = (new OrderService(Connection::get()))->adminOrders(
             isset($_GET['status']) ? (string) $_GET['status'] : '',
@@ -122,7 +123,7 @@ final class AdminController
      */
     public function exportOrders(): void
     {
-        $this->admin();
+        $this->admin('pedidos.ver');
 
         $pedidos = (new OrderService(Connection::get()))->adminOrdersForExport(
             isset($_GET['status']) ? (string) $_GET['status'] : '',
@@ -196,7 +197,7 @@ final class AdminController
      */
     public function pickList(array $params): void
     {
-        $this->admin();
+        $this->admin('pedidos.ver');
 
         $pedido = (new OrderService(Connection::get()))->adminOrder((string) ($params['number'] ?? ''));
 
@@ -222,7 +223,7 @@ final class AdminController
      */
     public function order(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('pedidos.ver');
         $numero = (string) ($params['number'] ?? '');
         $pedido = (new OrderService(Connection::get()))->adminOrder($numero);
 
@@ -241,7 +242,7 @@ final class AdminController
      */
     public function changeStatus(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('pedidos.gerir');
 
         $numero = (string) ($params['number'] ?? '');
 
@@ -326,7 +327,7 @@ final class AdminController
 
     public function stock(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('estoque.ver');
 
         $estoque = (new StockService(Connection::get()))->page(
             (string) ($_GET['aba'] ?? 'todos'),
@@ -346,7 +347,7 @@ final class AdminController
      */
     public function stockMovements(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('estoque.ver');
 
         $movimentos = (new StockMovementRepository(Connection::get()))
             ->page((int) ($_GET['pagina'] ?? 1));
@@ -362,7 +363,7 @@ final class AdminController
 
     public function saveStock(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('estoque.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -409,7 +410,7 @@ final class AdminController
      */
     public function discontinue(): void
     {
-        $this->admin();
+        $this->admin('estoque.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -432,7 +433,7 @@ final class AdminController
      */
     public function restore(): void
     {
-        $this->admin();
+        $this->admin('estoque.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -455,12 +456,12 @@ final class AdminController
      */
     public function newProduct(): void
     {
-        $this->renderNewProduct($this->admin());
+        $this->renderNewProduct($this->admin('catalogo.gerir'));
     }
 
     public function createProduct(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -479,6 +480,13 @@ final class AdminController
                     ? sprintf('Modelo criado com %d foto%s.', $fotos, $fotos === 1 ? '' : 's')
                     : 'Modelo criado. Envie as fotos para ele aparecer na vitrine.');
             }
+
+            $this->auditService()->record(
+                'produto.criado',
+                sprintf('Produto #%d criado', $id),
+                'produto',
+                $id
+            );
 
             $this->redirect($this->productUrl($id, $_POST));
         }
@@ -510,12 +518,12 @@ final class AdminController
 
     public function categories(): void
     {
-        $this->renderCategories($this->admin());
+        $this->renderCategories($this->admin('catalogo.gerir'));
     }
 
     public function createCategory(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -541,7 +549,7 @@ final class AdminController
      */
     public function updateCategory(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -568,6 +576,7 @@ final class AdminController
      */
     public function moveCategoryUp(array $params): void
     {
+        $this->admin('catalogo.gerir');
         $this->moveCategory($params, -1);
     }
 
@@ -578,6 +587,7 @@ final class AdminController
      */
     public function moveCategoryDown(array $params): void
     {
+        $this->admin('catalogo.gerir');
         $this->moveCategory($params, 1);
     }
 
@@ -586,7 +596,7 @@ final class AdminController
      */
     public function deleteCategory(): void
     {
-        $this->admin();
+        $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -609,7 +619,7 @@ final class AdminController
      */
     private function moveCategory(array $params, int $direction): void
     {
-        $this->admin();
+        $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -646,7 +656,7 @@ final class AdminController
 
     public function pages(): void
     {
-        $this->renderPages($this->admin());
+        $this->renderPages($this->admin('conteudo.gerir'));
     }
 
     /**
@@ -655,12 +665,12 @@ final class AdminController
      */
     public function sizeGuide(): void
     {
-        $this->renderSizeGuide($this->admin());
+        $this->renderSizeGuide($this->admin('conteudo.gerir'));
     }
 
     public function saveSizeGuide(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -684,12 +694,12 @@ final class AdminController
      */
     public function shipping(): void
     {
-        $this->renderShipping($this->admin());
+        $this->renderShipping($this->admin('frete.gerir'));
     }
 
     public function saveShipping(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('frete.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -714,7 +724,7 @@ final class AdminController
      */
     public function connectMelhorEnvio(): void
     {
-        $this->admin();
+        $this->admin('frete.gerir');
 
         // O Melhor Envio só devolve o navegador para o endereço cadastrado no
         // aplicativo, que é o `APP_URL` — o domínio oficial da loja. Começar a
@@ -750,7 +760,7 @@ final class AdminController
      */
     public function testMelhorEnvio(): void
     {
-        $this->admin();
+        $this->admin('frete.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -774,7 +784,7 @@ final class AdminController
      */
     public function melhorEnvioCallback(): void
     {
-        $this->admin();
+        $this->admin('frete.gerir');
 
         $esperado = (string) Session::get('melhorenvio_state', '');
         Session::forget('melhorenvio_state');
@@ -814,7 +824,7 @@ final class AdminController
 
     public function disconnectMelhorEnvio(): void
     {
-        $this->admin();
+        $this->admin('frete.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -867,7 +877,7 @@ final class AdminController
      */
     public function saveTracking(array $params): void
     {
-        $this->admin();
+        $this->admin('pedidos.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -897,7 +907,7 @@ final class AdminController
      */
     public function savePage(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -924,7 +934,7 @@ final class AdminController
      */
     public function addPageBlock(array $params): void
     {
-        $this->admin();
+        $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -945,7 +955,7 @@ final class AdminController
      */
     public function updatePageBlock(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -971,7 +981,7 @@ final class AdminController
      */
     public function removePageBlock(array $params): void
     {
-        $this->admin();
+        $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -990,6 +1000,7 @@ final class AdminController
      */
     public function movePageBlockUp(array $params): void
     {
+        $this->admin('conteudo.gerir');
         $this->movePageBlock($params, -1);
     }
 
@@ -1006,7 +1017,7 @@ final class AdminController
      */
     private function movePageBlock(array $params, int $direction): void
     {
-        $this->admin();
+        $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1032,12 +1043,12 @@ final class AdminController
      */
     public function contact(): void
     {
-        $this->renderContact($this->admin());
+        $this->renderContact($this->admin('conteudo.gerir'));
     }
 
     public function saveContact(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1078,12 +1089,12 @@ final class AdminController
      */
     public function messages(): void
     {
-        $this->renderMessages($this->admin());
+        $this->renderMessages($this->admin('mensagens.gerir'));
     }
 
     public function markMessage(): void
     {
-        $this->admin();
+        $this->admin('mensagens.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1102,7 +1113,7 @@ final class AdminController
 
     public function trashMessage(): void
     {
-        $this->admin();
+        $this->admin('mensagens.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1117,7 +1128,7 @@ final class AdminController
 
     public function restoreMessage(): void
     {
-        $this->admin();
+        $this->admin('mensagens.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1132,7 +1143,7 @@ final class AdminController
 
     public function deleteMessage(): void
     {
-        $this->admin();
+        $this->admin('mensagens.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1182,7 +1193,7 @@ final class AdminController
      */
     public function home(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('conteudo.gerir');
         $servico = new HomeHeroService(Connection::get());
 
         $this->render('home', 'Página inicial — Administração Obsyrium', $admin, 'home', [
@@ -1194,7 +1205,7 @@ final class AdminController
 
     public function uploadHero(): void
     {
-        $this->admin();
+        $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1218,7 +1229,7 @@ final class AdminController
      */
     public function replaceHeroPhoto(array $params): void
     {
-        $this->admin();
+        $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1243,7 +1254,7 @@ final class AdminController
      */
     public function saveHero(array $params): void
     {
-        $this->admin();
+        $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1261,7 +1272,7 @@ final class AdminController
      */
     public function removeHero(array $params): void
     {
-        $this->admin();
+        $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1281,6 +1292,7 @@ final class AdminController
      */
     public function moveHeroUp(array $params): void
     {
+        $this->admin('conteudo.gerir');
         $this->moveHero($params, -1);
     }
 
@@ -1291,6 +1303,7 @@ final class AdminController
      */
     public function moveHeroDown(array $params): void
     {
+        $this->admin('conteudo.gerir');
         $this->moveHero($params, 1);
     }
 
@@ -1302,7 +1315,7 @@ final class AdminController
      */
     public function product(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('catalogo.gerir');
 
         $this->renderProduct((int) ($params['id'] ?? 0), $admin);
     }
@@ -1312,7 +1325,7 @@ final class AdminController
      */
     public function saveProduct(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1339,7 +1352,7 @@ final class AdminController
      */
     public function uploadPhoto(array $params): void
     {
-        $this->admin();
+        $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1364,7 +1377,7 @@ final class AdminController
      */
     public function updatePhoto(array $params): void
     {
-        $this->admin();
+        $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1389,6 +1402,7 @@ final class AdminController
      */
     public function movePhotoUp(array $params): void
     {
+        $this->admin('catalogo.gerir');
         $this->movePhoto($params, -1);
     }
 
@@ -1407,7 +1421,7 @@ final class AdminController
      */
     private function movePhoto(array $params, int $direction): void
     {
-        $this->admin();
+        $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1448,7 +1462,7 @@ final class AdminController
      */
     public function removePhoto(array $params): void
     {
-        $this->admin();
+        $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1469,7 +1483,7 @@ final class AdminController
      */
     public function deleteColor(array $params = []): void
     {
-        $this->admin();
+        $this->admin('catalogo.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1490,7 +1504,7 @@ final class AdminController
      */
     public function saveProductStock(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('estoque.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1540,9 +1554,17 @@ final class AdminController
     }
 
     /**
+     * Confere a sessão e a capacidade exigida pela ação.
+     *
+     * A permissão vem explícita de cada ação: quem lê o método vê qual
+     * capacidade ele exige, sem depender de pilha de chamadas. O mapa
+     * `AdminRole::ACTION_PERMISSIONS` continua sendo a fonte conferida pelos
+     * testes — um exige que toda ação pública esteja no mapa, outro lê este
+     * arquivo e exige que cada ação chame `admin()` com a permissão do mapa.
+     *
      * @return array<string, mixed>
      */
-    private function admin(): array
+    private function admin(string $permission): array
     {
         $admin = Auth::admin();
 
@@ -1551,37 +1573,11 @@ final class AdminController
             $this->redirect('/admin/login');
         }
 
-        // A permissão vem do papel gravado na conta, não do formulário. A ação
-        // sem permissão declarada é negada: o teste de cobertura do mapa avisa
-        // quando uma rota nova nasce sem papel definido.
-        $permissao = AdminRole::permissionFor($this->currentAction());
-
-        if ($permissao === null || !AdminRole::allows((string) $admin['role'], $permissao)) {
+        if (!AdminRole::allows((string) $admin['role'], $permission)) {
             $this->forbidden();
         }
 
         return $admin;
-    }
-
-    /**
-     * Nome da ação pública que chamou `admin()`. É o elo entre a rota e o mapa
-     * de permissões, sem repetir a verificação em cada método.
-     *
-     * A pilha é percorrida até a primeira função que o mapa conhece: um helper
-     * intermediário (ou uma ação nova, fora do mapa) não pode virar a chave da
-     * permissão. Ação desconhecida volta vazia e é negada.
-     */
-    private function currentAction(): string
-    {
-        foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $quadro) {
-            $nome = (string) ($quadro['function'] ?? '');
-
-            if ($nome !== '' && AdminRole::permissionFor($nome) !== null) {
-                return $nome;
-            }
-        }
-
-        return '';
     }
 
     private function forbidden(): never
@@ -1613,7 +1609,7 @@ final class AdminController
 
     public function customers(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('clientes.ver');
 
         $clientes = $this->customerService()->list(
             isset($_GET['q']) ? (string) $_GET['q'] : '',
@@ -1630,7 +1626,7 @@ final class AdminController
      */
     public function customer(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('clientes.ver');
         $id = (int) ($params['id'] ?? 0);
         $cliente = $this->customerService()->detail($id);
 
@@ -1649,7 +1645,7 @@ final class AdminController
      */
     public function toggleCustomer(array $params): void
     {
-        $this->admin();
+        $this->admin('clientes.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1678,14 +1674,14 @@ final class AdminController
 
     public function team(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('equipe.gerir');
 
         $this->renderTeam($admin, $this->teamService()->all());
     }
 
     public function createTeamMember(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('equipe.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1715,7 +1711,7 @@ final class AdminController
      */
     public function updateTeamRole(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('equipe.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1744,7 +1740,7 @@ final class AdminController
      */
     public function toggleTeamMember(array $params): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('equipe.gerir');
 
         if (!$this->csrfOk()) {
             return;
@@ -1769,7 +1765,7 @@ final class AdminController
 
     public function audit(): void
     {
-        $admin = $this->admin();
+        $admin = $this->admin('auditoria.ver');
         $servico = $this->auditService();
         $acao = (string) ($_GET['acao'] ?? '');
 
@@ -2187,7 +2183,7 @@ final class AdminController
      */
     private function moveHero(array $params, int $direction): void
     {
-        $this->admin();
+        $this->admin('conteudo.gerir');
 
         if (!$this->csrfOk()) {
             return;

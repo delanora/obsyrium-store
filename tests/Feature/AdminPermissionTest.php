@@ -155,6 +155,46 @@ final class AdminPermissionTest extends HttpTestCase
         $this->assertSame([], $semPermissao, 'Ações sem permissão declarada em AdminRole: ' . implode(', ', $semPermissao));
     }
 
+    /**
+     * A permissão é conferida de forma explícita em cada ação. Este teste lê o
+     * controller e exige a chamada `admin('<permissão do mapa>')` no começo de
+     * cada método — é o que impede o mapa e o código de divergirem.
+     */
+    public function testEachActionChecksThePermissionDeclaredInTheMap(): void
+    {
+        $fonte = (string) file_get_contents(dirname(__DIR__, 2) . '/app/Controllers/AdminController.php');
+        $partes = preg_split('/\n    public function /', $fonte) ?: [];
+        $problemas = [];
+
+        foreach ($partes as $parte) {
+            if (preg_match('/^(\w+)\(/', $parte, $achado) !== 1) {
+                continue;
+            }
+
+            $acao = $achado[1];
+
+            if (in_array($acao, ['showLogin', 'login', 'logout'], true)) {
+                continue;
+            }
+
+            $permissao = AdminRole::permissionFor($acao);
+
+            if ($permissao === null) {
+                $problemas[] = $acao . ': sem permissão no mapa';
+
+                continue;
+            }
+
+            // Só o começo do método: helper privado que aparece depois, dentro
+            // do mesmo trecho, não pode servir de prova para a ação.
+            if (!str_contains(substr($parte, 0, 1200), "\$this->admin('" . $permissao . "')")) {
+                $problemas[] = $acao . ": não chama admin('" . $permissao . "')";
+            }
+        }
+
+        $this->assertSame([], $problemas, implode('; ', $problemas));
+    }
+
     private function tokenFrom(string $caminho): string
     {
         return $this->page($caminho, $this->operadorCookie)['csrf'];
