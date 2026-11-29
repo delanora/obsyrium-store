@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Database\Connection;
 use App\Repositories\UserRepository;
+use App\Services\CartService;
 use App\Services\GoogleAuthService;
 use App\Services\GoogleLoginService;
 use App\Support\Session;
@@ -96,9 +97,13 @@ final class GoogleAuthController
 
         Session::login((int) $resultado['user']['id']);
 
-        Session::flash('success', 'Bem-vindo de volta.');
+        // O carrinho de visitante precisa entrar na conta antes de seguir: sem
+        // isso o checkout abriria vazio e o cliente perderia o que escolheu.
+        $mesclados = CartService::forCurrentUser(Connection::get())->mergeGuestCart();
 
-        $this->redirect($proximo === '/checkout' ? '/checkout' : '/');
+        Session::flash('success', 'Bem-vindo de volta.' . ($mesclados > 0 ? ' Os itens do seu carrinho continuam aqui.' : ''));
+
+        $this->redirect($proximo === '/checkout' || $mesclados > 0 ? '/checkout' : '/');
     }
 
     private function redirect(string $path): never

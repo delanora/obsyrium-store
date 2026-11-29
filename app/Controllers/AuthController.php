@@ -43,8 +43,9 @@ final class AuthController
         $erros = $this->service()->register($_POST, Request::ip());
 
         if ($erros === []) {
-            Session::flash('success', 'Conta criada. Você já está conectado.' . $this->avisoDoCarrinho());
-            $this->redirect($compra ? '/checkout' : '/');
+            [$mesclados, $aviso] = $this->mesclarCarrinho();
+            Session::flash('success', 'Conta criada. Você já está conectado.' . $aviso);
+            $this->redirect($this->destinoDepoisDeEntrar($compra, $mesclados));
         }
 
         $this->render(
@@ -79,8 +80,9 @@ final class AuthController
         $erro = $this->service()->login($_POST, Request::ip());
 
         if ($erro === null) {
-            Session::flash('success', 'Bem-vindo de volta.' . $this->avisoDoCarrinho());
-            $this->redirect($compra ? '/checkout' : '/');
+            [$mesclados, $aviso] = $this->mesclarCarrinho();
+            Session::flash('success', 'Bem-vindo de volta.' . $aviso);
+            $this->redirect($this->destinoDepoisDeEntrar($compra, $mesclados));
         }
 
         $this->render(
@@ -112,14 +114,26 @@ final class AuthController
     }
 
     /**
-     * Junta o carrinho do visitante ao do cliente que acabou de entrar e
-     * devolve a frase que acompanha a mensagem de boas-vindas.
+     * Junta o carrinho do visitante ao do cliente que acabou de entrar.
+     *
+     * @return array{0: int, 1: string} itens mesclados e a frase que acompanha
+     *                                  a mensagem de boas-vindas
      */
-    private function avisoDoCarrinho(): string
+    private function mesclarCarrinho(): array
     {
         $itens = CartService::forCurrentUser(Connection::get())->mergeGuestCart();
 
-        return $itens > 0 ? ' Os itens do seu carrinho continuam aqui.' : '';
+        return [$itens, $itens > 0 ? ' Os itens do seu carrinho continuam aqui.' : ''];
+    }
+
+    /**
+     * Quem entrou carregando peças do carrinho de visitante estava a caminho do
+     * checkout: volta para lá em vez da home. `?compra=1` continua valendo para
+     * o caso em que o carrinho já foi aberto antes do login.
+     */
+    private function destinoDepoisDeEntrar(bool $compra, int $mesclados): string
+    {
+        return $compra || $mesclados > 0 ? '/checkout' : '/';
     }
 
     private function service(): AuthService

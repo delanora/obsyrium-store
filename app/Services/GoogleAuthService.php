@@ -34,7 +34,7 @@ final class GoogleAuthService
 
     /**
      * @param null|callable(string, string, list<string>, string|null): array{status: int, body: string} $http
-     *        transporte injetável; sem ele, cURL
+     *        transporte injetável; sem ele, streams HTTP com `file_get_contents`
      */
     public function __construct(private readonly mixed $http = null)
     {
@@ -169,31 +169,37 @@ final class GoogleAuthService
             return ($this->http)($method, $url, $headers, $body);
         }
 
-        $curl = curl_init($url);
+        // Streams, como o Melhor Envio: a extensão cURL não é pré-requisito da
+        // loja, e o PHP do servidor não a tem instalada.
+        $contexto = stream_context_create([
+            'http' => [
+                'method' => $method,
+                'header' => implode("\r\n", $headers),
+                'content' => $body ?? '',
+                'timeout' => 10,
+                'ignore_errors' => true,
+            ],
+            'ssl' => [
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+            ],
+        ]);
 
-        if ($curl === false) {
+        $resposta = @file_get_contents($url, false, $contexto);
+
+        if ($resposta === false) {
             return ['status' => 0, 'body' => ''];
         }
 
-        curl_setopt_array($curl, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_CONNECTTIMEOUT => 5,
-        ]);
+        // A última linha de status é a que vale (redirecionamentos deixam várias).
+        $status = 0;
 
-        if ($body !== null) {
-            curl_setopt($curl, CURLOPT_POSTFIELDS, $body);
+        foreach ($http_response_header ?? [] as $cabecalho) {
+            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $cabecalho, $achado) === 1) {
+                $status = (int) $achado[1];
+            }
         }
 
-        $resposta = curl_exec($curl);
-        $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        curl_close($curl);
-
-        return [
-            'status' => $status,
-            'body' => is_string($resposta) ? $resposta : '',
-        ];
+        return ['status' => $status, 'body' => $resposta];
     }
 }
