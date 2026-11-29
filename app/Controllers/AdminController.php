@@ -13,6 +13,7 @@ use App\Repositories\PasswordAttemptRepository;
 use App\Services\AdminAccountService;
 use App\Services\AdminAuthService;
 use App\Services\CouponService;
+use App\Services\ReviewService;
 use App\Services\AdminTeamService;
 use App\Services\AuditService;
 use App\Services\CategoryService;
@@ -2332,6 +2333,9 @@ final class AdminController
         $adminErros = $contexto['erros'] ?? [];
         $adminValores = $contexto['valores'] ?? [];
         $adminCupons = $contexto['cupons'] ?? [];
+        $adminAvaliacoes = $contexto['avaliacoes'] ?? [];
+        $adminAvaliacaoFiltro = $contexto['avaliacaoFiltro'] ?? '';
+        $adminAvaliacaoContagem = $contexto['avaliacaoContagem'] ?? [];
         $adminPrecos = $contexto['precos'] ?? [];
         $adminVoltar = $contexto['voltar'] ?? [];
         $adminLimiteFotos = $contexto['limiteFotos'] ?? '';
@@ -2518,6 +2522,92 @@ final class AdminController
         Session::flash('success', sprintf('Cupom %s %s.', (string) $cupom['code'], $ativar ? 'ativado' : 'desativado'));
 
         $this->redirect('/admin/cupons');
+    }
+
+    /**
+     * Avaliações de produto: moderação. As pendentes são o filtro padrão,
+     * porque são as que precisam de decisão para aparecer na vitrine.
+     */
+    public function reviews(): void
+    {
+        $admin = $this->admin('avaliacoes.gerir');
+
+        $this->renderReviews($admin, (string) ($_GET['status'] ?? ReviewService::PENDING));
+    }
+
+    /**
+     * @param array<string, string> $params
+     */
+    public function approveReview(array $params): void
+    {
+        $this->admin('avaliacoes.gerir');
+
+        $this->moderateReview($params, ReviewService::APPROVED);
+    }
+
+    /**
+     * @param array<string, string> $params
+     */
+    public function rejectReview(array $params): void
+    {
+        $this->admin('avaliacoes.gerir');
+
+        $this->moderateReview($params, ReviewService::REJECTED);
+    }
+
+    /**
+     * @param array<string, string> $params
+     */
+    private function moderateReview(array $params, string $status): void
+    {
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $servico = new ReviewService(Connection::get());
+        $id = (int) ($params['id'] ?? 0);
+        $avaliacao = $servico->find($id);
+
+        if ($avaliacao === null) {
+            http_response_code(404);
+            header('Content-Type: text/html; charset=UTF-8');
+
+            require dirname(__DIR__, 2) . '/resources/views/errors/404.php';
+
+            exit;
+        }
+
+        $servico->moderate($id, $status);
+
+        $aprovada = $status === ReviewService::APPROVED;
+
+        $this->auditService()->record(
+            $aprovada ? 'avaliacao.aprovada' : 'avaliacao.recusada',
+            mb_substr(sprintf(
+                'Avaliação de %s em %s %s',
+                (string) $avaliacao['customer_email'],
+                (string) $avaliacao['product_name'],
+                $aprovada ? 'aprovada' : 'recusada'
+            ), 0, 250),
+            'avaliacao',
+            $id
+        );
+
+        Session::flash('success', $aprovada ? 'Avaliação aprovada.' : 'Avaliação recusada.');
+
+        $this->redirect('/admin/avaliacoes');
+    }
+
+    private function renderReviews(array $admin, string $status): void
+    {
+        $filtro = array_key_exists($status, ReviewService::LABELS) ? $status : '';
+        $servico = new ReviewService(Connection::get());
+
+        $this->render('avaliacoes', 'Avaliações — Administração Obsyrium', $admin, 'avaliacoes', [
+            'avaliacoes' => $servico->listForAdmin($filtro),
+            'avaliacaoFiltro' => $filtro,
+            'avaliacaoContagem' => $servico->counts(),
+        ]);
     }
 
     /**

@@ -51,6 +51,7 @@ $adminItens = [
 	'equipe' => ['rotulo' => 'Equipe', 'href' => '/admin/equipe', 'permissao' => 'equipe.gerir'],
 	'auditoria' => ['rotulo' => 'Auditoria', 'href' => '/admin/auditoria', 'permissao' => 'auditoria.ver'],
 	'cupons' => ['rotulo' => 'Cupons', 'href' => '/admin/cupons', 'permissao' => 'cupons.gerir'],
+	'avaliacoes' => ['rotulo' => 'Avaliações', 'href' => '/admin/avaliacoes', 'permissao' => 'avaliacoes.gerir'],
 	'conta' => ['rotulo' => 'Minha conta', 'href' => '/admin/conta', 'permissao' => 'painel.ver'],
 ];
 

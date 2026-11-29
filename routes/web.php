@@ -12,6 +12,7 @@ use App\Controllers\HomeController;
 use App\Controllers\PageController;
 use App\Controllers\PasswordResetController;
 use App\Controllers\ProductController;
+use App\Controllers\ReviewController;
 use App\Controllers\SitemapController;
 use App\Routing\Router;
 
@@ -28,6 +29,7 @@ return static function (Router $router): void {
     $router->get('/categoria/{slug}', [CatalogController::class, 'category']);
     $router->get('/categoria/{categoria}/{sub}', [CatalogController::class, 'subcategory']);
     $router->get('/produto/{slug}', [ProductController::class, 'show']);
+    $router->post('/produto/{slug}/avaliacao', [ReviewController::class, 'store']);
     $router->get('/sitemap.xml', [SitemapController::class, 'sitemap']);
     $router->get('/robots.txt', [SitemapController::class, 'robots']);
 
@@ -104,6 +106,11 @@ return static function (Router $router): void {
     $router->get('/admin/cupons', [AdminController::class, 'coupons']);
     $router->post('/admin/cupons', [AdminController::class, 'saveCoupon']);
     $router->post('/admin/cupons/{id}/situacao', [AdminController::class, 'toggleCoupon']);
+
+    // Moderação das avaliações de produto.
+    $router->get('/admin/avaliacoes', [AdminController::class, 'reviews']);
+    $router->post('/admin/avaliacoes/{id}/aprovar', [AdminController::class, 'approveReview']);
+    $router->post('/admin/avaliacoes/{id}/recusar', [AdminController::class, 'rejectReview']);
     $router->get('/admin/pedidos', [AdminController::class, 'orders']);
     $router->get('/admin/pedidos/exportar', [AdminController::class, 'exportOrders']);
     $router->get('/admin/pedidos/{number}/separacao', [AdminController::class, 'pickList']);

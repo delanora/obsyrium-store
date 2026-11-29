@@ -15,6 +15,11 @@ use App\Support\Csrf;
  * @var array<string, mixed> $product
  * @var list<array{id: int, label: string, chest: int|null, length: int|null}> $guia
  * @var array{cep: string, opcoes: list<array<string, mixed>>, erro: string} $productFrete
+ * @var array{reviews: list<array<string, mixed>>, count: int, average: float} $productReviews
+ * @var bool $productReviewLogged
+ * @var bool $productReviewPurchased
+ * @var bool $productReviewCanWrite
+ * @var string $productReviewSlug
  */
 
 $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
@@ -251,5 +256,77 @@ $principal = $product['images'][0];
 				</ul>
 			</section>
 		<?php endforeach; ?>
+
+		<section class="product-reviews" id="avaliacoes" aria-labelledby="avaliacoes-titulo">
+			<h2 class="section__title" id="avaliacoes-titulo">Avaliações</h2>
+
+			<?php if ($productReviews['count'] > 0): ?>
+				<p class="product-reviews__summary">
+					<strong><?= number_format((float) $productReviews['average'], 1, ',', '.') ?></strong> de 5
+					·
+					<?= (int) $productReviews['count'] ?> <?= $productReviews['count'] === 1 ? 'avaliação aprovada' : 'avaliações aprovadas' ?>
+				</p>
+
+				<ul class="product-reviews__list">
+					<?php foreach ($productReviews['reviews'] as $avaliacao): ?>
+						<?php $nota = (int) $avaliacao['rating']; ?>
+
+						<li class="product-review">
+							<p class="product-review__meta">
+								<span class="product-review__stars" aria-label="Nota <?= $nota ?> de 5"><?= str_repeat('★', $nota) . str_repeat('☆', 5 - $nota) ?></span>
+								<span class="product-review__author"><?= $escape((string) $avaliacao['author']) ?></span>
+								<span class="product-review__date"><?= $escape((string) $avaliacao['date']) ?></span>
+							</p>
+							<p class="product-review__text"><?= nl2br($escape((string) $avaliacao['comment'])) ?></p>
+						</li>
+					<?php endforeach; ?>
+				</ul>
+			<?php else: ?>
+				<p class="product-reviews__empty">Nenhuma avaliação aprovada ainda. Quem já comprou pode contar como foi.</p>
+			<?php endif; ?>
+
+			<?php if ($productReviewCanWrite): ?>
+				<form class="product-reviews__form" method="post" action="/produto/<?= $escape(rawurlencode($productReviewSlug)) ?>/avaliacao">
+					<?= Csrf::field() ?>
+
+					<h3 class="product-reviews__form-title">Avaliar esta peça</h3>
+
+					<div class="product-reviews__field">
+						<label class="product-reviews__label" for="review-rating">Nota</label>
+						<select class="product-reviews__select" id="review-rating" name="rating" required>
+							<option value="5">5 — Excelente</option>
+							<option value="4">4 — Muito bom</option>
+							<option value="3">3 — Bom</option>
+							<option value="2">2 — Regular</option>
+							<option value="1">1 — Ruim</option>
+						</select>
+					</div>
+
+					<div class="product-reviews__field">
+						<label class="product-reviews__label" for="review-comment">Comentário</label>
+						<textarea
+							class="product-reviews__textarea"
+							id="review-comment"
+							name="comment"
+							rows="5"
+							minlength="10"
+							maxlength="1000"
+							required
+						></textarea>
+						<p class="product-reviews__hint">De 10 a 1000 caracteres. Passa por aprovação antes de aparecer.</p>
+					</div>
+
+					<button class="button" type="submit">Enviar avaliação</button>
+				</form>
+			<?php elseif (!$productReviewPurchased && $productReviewLogged): ?>
+				<p class="product-reviews__note">Só quem já comprou esta peça pode avaliar. A avaliação aparece aqui depois da aprovação.</p>
+			<?php elseif ($productReviewLogged): ?>
+				<p class="product-reviews__note">Você já avaliou esta peça. Obrigado pelo comentário.</p>
+			<?php else: ?>
+				<p class="product-reviews__note">
+					<a href="/login">Entre na sua conta</a> para avaliar esta peça.
+				</p>
+			<?php endif; ?>
+		</section>
 	</div>
 </section>

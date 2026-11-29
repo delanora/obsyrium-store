@@ -7,7 +7,9 @@ namespace App\Controllers;
 use App\Database\Connection;
 use App\Repositories\ProductRepository;
 use App\Services\ShippingService;
+use App\Services\ReviewService;
 use App\Services\SizeGuideService;
+use App\Support\Auth;
 use App\Support\Cep;
 use App\Support\Navegacao;
 use App\Support\Price;
@@ -164,6 +166,18 @@ final class ProductController
 
         // Guia de medidas só entra na página quando a loja já mediu alguma peça.
         $guia = (new SizeGuideService(Connection::get()))->visible();
+
+        // Avaliações aprovadas e o estado do formulário: só cliente logado que
+        // ainda não avaliou esta peça vê os campos.
+        $reviewServico = new ReviewService(Connection::get());
+        $productReviews = $reviewServico->forProduct($id);
+        $usuarioDaPagina = Auth::user();
+        $productReviewLogged = $usuarioDaPagina !== null;
+        $productReviewPurchased = $productReviewLogged
+            && $reviewServico->hasPurchased((int) $usuarioDaPagina['id'], $id);
+        $productReviewCanWrite = $productReviewPurchased
+            && !$reviewServico->hasReviewed((int) $usuarioDaPagina['id'], $id);
+        $productReviewSlug = (string) $product['slug'];
 
         $metaDescription = Seo::description(
             (string) $product['description'],

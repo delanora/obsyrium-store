@@ -45,6 +45,8 @@ final class AuditService
         'conta.senha' => 'Senha do painel',
         'cupom.criado' => 'Cupom criado',
         'cupom.situacao' => 'Cupom ativado ou desativado',
+        'avaliacao.aprovada' => 'Avaliação aprovada',
+        'avaliacao.recusada' => 'Avaliação recusada',
     ];
 
     public function __construct(private readonly AuditLogRepository $logs)

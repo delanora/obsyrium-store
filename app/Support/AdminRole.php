@@ -43,6 +43,7 @@ final class AdminRole
         'frete.gerir' => [self::ADMIN],
         'loja.gerir' => [self::ADMIN],
         'cupons.gerir' => [self::ADMIN],
+        'avaliacoes.gerir' => [self::ADMIN, self::OPERATOR],
         'equipe.gerir' => [self::ADMIN],
         'auditoria.ver' => [self::ADMIN],
     ];
@@ -127,6 +128,9 @@ final class AdminRole
         'coupons' => 'cupons.gerir',
         'saveCoupon' => 'cupons.gerir',
         'toggleCoupon' => 'cupons.gerir',
+        'reviews' => 'avaliacoes.gerir',
+        'approveReview' => 'avaliacoes.gerir',
+        'rejectReview' => 'avaliacoes.gerir',
     ];
 
     public static function allows(string $role, string $permission): bool

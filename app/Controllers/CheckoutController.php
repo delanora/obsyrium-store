@@ -6,10 +6,12 @@ namespace App\Controllers;
 
 use App\Database\Connection;
 use App\Repositories\AddressRepository;
+use App\Repositories\CouponAttemptRepository;
 use App\Repositories\UserRepository;
 use App\Services\AccountService;
 use App\Services\CartService;
 use App\Services\CouponService;
+use App\Services\CouponThrottle;
 use App\Services\MailService;
 use App\Services\OrderService;
 use App\Services\ShippingService;
@@ -54,18 +56,33 @@ final class CheckoutController
             return;
         }
 
+        $usuarioId = (int) Session::userId();
+        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        $limite = new CouponThrottle(new CouponAttemptRepository(Connection::get()));
+
+        // O formulário de cupom não pode virar oráculo: depois de oito erros o
+        // bloqueio vale até para o código certo.
+        $bloqueio = $limite->blockedFor($usuarioId, $ip);
+
+        if ($bloqueio !== null) {
+            Session::flash('error', $bloqueio);
+            $this->redirect('/checkout');
+        }
+
         $avaliacao = (new CouponService(Connection::get()))->evaluate(
             (string) ($_POST['code'] ?? ''),
-            (int) Session::userId(),
+            $usuarioId,
             $this->subtotal($itens)
         );
 
         if (isset($avaliacao['error'])) {
+            $limite->record($usuarioId, $ip);
             Session::forget(self::COUPON_KEY);
             Session::flash('error', $avaliacao['error']);
             $this->redirect('/checkout');
         }
 
+        $limite->clear($usuarioId);
         Session::put(self::COUPON_KEY, (string) $avaliacao['coupon']['code']);
         Session::flash('success', sprintf('Cupom %s aplicado.', $avaliacao['coupon']['code']));
 

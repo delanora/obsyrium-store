@@ -149,6 +149,33 @@ final class CheckoutCouponHttpTest extends HttpTestCase
         $this->assertStringNotContainsString('checkout-discount-value', $pagina['body']);
     }
 
+    public function testRepeatedWrongCodesBlockEvenTheValidOne(): void
+    {
+        $this->scenario();
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        for ($i = 0; $i < 8; $i++) {
+            $this->request('POST', '/checkout/cupom', [
+                'code' => 'TENTATIVA' . $i,
+                '_token' => $checkout['csrf'],
+            ], [], $cookie);
+        }
+
+        $bloqueado = $this->request('POST', '/checkout/cupom', [
+            'code' => 'TESTE10',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $this->assertSame(303, $bloqueado['status']);
+
+        $pagina = $this->page('/checkout', $bloqueado['cookie']);
+
+        $this->assertStringContainsString('Muitas tentativas de cupom.', $this->flash($pagina['body']));
+        $this->assertStringNotContainsString('checkout-discount-value', $pagina['body']);
+    }
+
     public function testCouponPostsRequireCsrf(): void
     {
         $this->scenario();
