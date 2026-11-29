@@ -220,6 +220,15 @@ final class Session
     }
 
     /**
+     * Diz se há um aviso esperando a próxima página, sem consumi-lo: quem for
+     * gravar outro flash no meio do caminho pode preservar o que já estava lá.
+     */
+    public static function hasFlash(): bool
+    {
+        return self::isStarted() && isset($_SESSION[self::FLASH_KEY]);
+    }
+
+    /**
      * @return array{type: string, message: string}|null
      */
     public static function takeFlash(): ?array

@@ -70,6 +70,10 @@ final class CheckoutIntentHttpTest extends HttpTestCase
         $checkout = $this->page('/checkout', $resposta['cookie']);
 
         $this->assertStringContainsString('Camiseta Teste 1', $checkout['body']);
+        $this->assertSame(
+            'Conta criada. Você já está conectado. Os itens do seu carrinho continuam aqui.',
+            $this->flash($checkout['body'])
+        );
     }
 
     public function testLoginWithoutCartStillGoesHome(): void

@@ -246,7 +246,13 @@ final class CheckoutController
 
             if (isset($avaliacao['error'])) {
                 Session::forget(self::COUPON_KEY);
-                Session::flash('error', $avaliacao['error']);
+
+                // O flash é um slot só: se já existe um aviso esperando esta
+                // página (o de boas-vindas depois do login/cadastro, por
+                // exemplo), o cupom vencido sai calado em vez de apagá-lo.
+                if (!Session::hasFlash()) {
+                    Session::flash('error', $avaliacao['error']);
+                }
             } else {
                 $cupomAplicado = $avaliacao['coupon'];
                 $descontoCentavos = $avaliacao['discount_cents'];

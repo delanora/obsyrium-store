@@ -103,7 +103,7 @@ final class CheckoutCouponHttpTest extends HttpTestCase
         $this->assertStringContainsString('− R$ 9,90', $confirmacao['body']);
     }
 
-    public function testCouponThatStopsBeingValidIsDroppedWhenThePageOpens(): void
+    public function testCouponThatStopsBeingValidIsDroppedWithoutSwallowingThePendingFlash(): void
     {
         $this->scenario();
 
@@ -119,8 +119,16 @@ final class CheckoutCouponHttpTest extends HttpTestCase
 
         $pagina = $this->page('/checkout', $cookie);
 
-        $this->assertSame('Este cupom expirou.', $this->flash($pagina['body']));
+        // O aviso pendente (no fluxo real, o de boas-vindas do login/cadastro)
+        // continua na frente; o cupom vencido sai sem trocar a mensagem.
+        $this->assertSame('Cupom TESTE10 aplicado.', $this->flash($pagina['body']));
+        $this->assertStringNotContainsString('Cupom expirou', $pagina['body']);
         $this->assertStringNotContainsString('checkout-discount-value', $pagina['body']);
+
+        $seguinte = $this->page('/checkout', $cookie);
+
+        $this->assertStringNotContainsString('flash__message', $seguinte['body']);
+        $this->assertStringNotContainsString('checkout-discount-value', $seguinte['body']);
     }
 
     public function testCouponCanBeRemoved(): void
