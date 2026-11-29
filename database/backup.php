@@ -9,14 +9,21 @@ declare(strict_types=1);
  *   php database/backup.php --output=/var/backups/obsyrium --keep=14
  *   php database/backup.php --database=obsyrium_store_test
  *
- * Lê as credenciais do `.env` e as entrega ao `mysqldump` por um arquivo
- * temporário com permissão 600 — a senha não aparece na linha de comando nem
- * no `ps`. Grava `storage/backups/<banco>_<data>.sql.gz` e apaga os arquivos
- * mais antigos além do limite de retenção.
+ * Usa o usuário de backup (`DB_BACKUP_USERNAME`, só leitura) e entrega a senha
+ * ao `mysqldump` por um arquivo temporário com permissão 600 — ela não aparece
+ * na linha de comando nem no `ps`. Grava `storage/backups/<banco>_<data>.sql.gz`
+ * e apaga os arquivos mais antigos além do limite de retenção.
+ *
+ * Depois de gravar, se `BACKUP_REMOTE_COMMAND` estiver definida no `.env`, roda
+ * esse comando com `{file}` trocado pelo caminho do arquivo — é por ali que a
+ * cópia sai do servidor (rclone, aws-cli, rsync). A falha do envio interrompe o
+ * comando com código 1, para o cron registrar e ninguém descobrir depois que o
+ * backup nunca saía daqui.
  *
  * O restore é feito por `database/restore.php`.
  */
 
+use Config\Database as DatabaseConfig;
 use Config\Env;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -140,8 +147,8 @@ while (is_file($arquivo)) {
 $credenciais = backupCredentials(
     (string) Env::get('DB_HOST', '127.0.0.1'),
     (string) Env::get('DB_PORT', '3306'),
-    (string) Env::get('DB_USERNAME', ''),
-    (string) Env::get('DB_PASSWORD', '')
+    DatabaseConfig::backupUsername(),
+    DatabaseConfig::backupPassword()
 );
 
 $temporario = $arquivo . '.tmp.sql';
@@ -213,3 +220,21 @@ foreach (array_slice($antigos, $manter) as $excluir) {
 }
 
 printf('Retenção: %d arquivo(s) de %s em %s' . PHP_EOL, min(count($antigos), $manter), $banco, $diretorio);
+
+$remoto = trim((string) Env::get('BACKUP_REMOTE_COMMAND', ''));
+
+if ($remoto !== '') {
+    $comando = str_replace('{file}', escapeshellarg($arquivo), $remoto);
+    $envio = backupRun(['sh', '-c', $comando], ['file', '/dev/null', 'w']);
+
+    if ($envio['status'] !== 0) {
+        fwrite(STDERR, sprintf(
+            'Envio para fora do servidor falhou (%s). O arquivo continua em %s.' . PHP_EOL,
+            $envio['erro'] !== '' ? $envio['erro'] : 'código ' . $envio['status'],
+            $arquivo
+        ));
+        exit(1);
+    }
+
+    echo 'Backup copiado para fora do servidor.' . PHP_EOL;
+}

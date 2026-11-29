@@ -28,6 +28,16 @@ final class BackupRestoreTest extends TestCase
     protected function tearDown(): void
     {
         foreach (glob($this->diretorio . '/*') ?: [] as $arquivo) {
+            if (is_dir($arquivo)) {
+                foreach (glob($arquivo . '/*') ?: [] as $copia) {
+                    @unlink($copia);
+                }
+
+                @rmdir($arquivo);
+
+                continue;
+            }
+
             @unlink($arquivo);
         }
 
@@ -96,6 +106,38 @@ final class BackupRestoreTest extends TestCase
         $this->assertCount(1, glob($this->diretorio . '/*.sql.gz') ?: []);
     }
 
+    public function testBackupCopiesTheFileOffsiteAndFailsLoudlyWhenTheCopyFails(): void
+    {
+        $fora = $this->diretorio . '/fora';
+        mkdir($fora, 0700, true);
+
+        $envio = $this->runScript('database/backup.php', [
+            '--database=' . Database::name(),
+            '--output=' . $this->diretorio,
+            '--keep=3',
+        ], ['BACKUP_REMOTE_COMMAND' => 'cp {file} ' . $fora . '/']);
+
+        $this->assertSame(0, $envio['status'], 'O backup falhou. ' . $envio['erro']);
+        $this->assertStringContainsString('fora do servidor', $envio['saida']);
+        $this->assertCount(1, glob($fora . '/*.sql.gz') ?: []);
+
+        $locaisAntes = count(glob($this->diretorio . '/*.sql.gz') ?: []);
+
+        $recusado = $this->runScript('database/backup.php', [
+            '--database=' . Database::name(),
+            '--output=' . $this->diretorio,
+            '--keep=3',
+        ], ['BACKUP_REMOTE_COMMAND' => 'exit 1']);
+
+        $this->assertNotSame(0, $recusado['status'], 'A falha do envio precisa sair com código diferente de zero.');
+        $this->assertStringContainsString('Envio para fora do servidor falhou', $recusado['erro']);
+        $this->assertCount(
+            $locaisAntes + 1,
+            glob($this->diretorio . '/*.sql.gz') ?: [],
+            'O backup local não pode ser apagado só porque a cópia falhou.'
+        );
+    }
+
     public function testRestoreRefusesTheStoreDatabaseWithoutForce(): void
     {
         $compra = $this->diretorio . '/vazio.sql';
@@ -111,13 +153,15 @@ final class BackupRestoreTest extends TestCase
     }
 
     /**
-     * @param list<string> $argumentos
+     * @param list<string>          $argumentos
+     * @param array<string, string> $ambiente
      *
      * @return array{status: int, saida: string, erro: string}
      */
-    private function runScript(string $script, array $argumentos): array
+    private function runScript(string $script, array $argumentos, array $ambiente = []): array
     {
         $raiz = dirname(__DIR__, 2);
+        $variaveis = $ambiente === [] ? null : array_merge(getenv(), $ambiente);
 
         $processo = proc_open(
             array_merge([PHP_BINARY, $raiz . '/' . $script], $argumentos),
@@ -127,7 +171,8 @@ final class BackupRestoreTest extends TestCase
                 2 => ['pipe', 'w'],
             ],
             $tubos,
-            $raiz
+            $raiz,
+            $variaveis
         );
 
         $this->assertIsResource($processo, 'Não foi possível executar ' . $script . '.');

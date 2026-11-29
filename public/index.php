@@ -30,8 +30,10 @@ require $basePath . '/vendor/autoload.php';
 Env::load($basePath . '/.env');
 
 // Em produção os argumentos das funções ficam fora da exceção: um trace com
-// senha ou token que estava em memória não pode chegar ao log.
-$debug = Env::bool('APP_DEBUG', false);
+// senha ou token que estava em memória não pode chegar ao log. APP_ENV tem a
+// palavra final: com APP_ENV=production, um APP_DEBUG esquecido no .env não
+// liga o trace nem os detalhes na resposta.
+$debug = Env::bool('APP_DEBUG', false) && Env::get('APP_ENV') !== 'production';
 ini_set('zend.exception_ignore_args', $debug ? '0' : '1');
 
 // Antes de qualquer rota, inclusive das páginas de erro.

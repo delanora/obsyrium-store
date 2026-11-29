@@ -13,7 +13,7 @@ declare(strict_types=1);
  * `migrations`, por nome de arquivo.
  */
 
-use App\Database\Connection;
+use Config\Database as DatabaseConfig;
 use Config\Env;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -22,10 +22,21 @@ Env::load(dirname(__DIR__) . '/.env');
 
 $status = isset($argv[1]) && $argv[1] === '--status';
 
+// Migrations usam o usuário com privilégio de schema (DB_MIGRATION_USERNAME),
+// nunca o da aplicação, que só lê e escreve dados.
 try {
-    $pdo = Connection::get();
+    $pdo = new PDO(
+        DatabaseConfig::dsn(),
+        DatabaseConfig::migrationUsername(),
+        DatabaseConfig::migrationPassword(),
+        DatabaseConfig::options()
+    );
 } catch (Throwable $erro) {
-    fwrite(STDERR, 'Não foi possível conectar ao banco de dados.' . PHP_EOL);
+    fwrite(
+        STDERR,
+        'Não foi possível conectar ao banco como ' . DatabaseConfig::migrationUsername()
+        . '. Confira DB_MIGRATION_USERNAME e DB_MIGRATION_PASSWORD no .env.' . PHP_EOL
+    );
     exit(1);
 }
 
@@ -84,3 +95,5 @@ if (!$status) {
         ? '  Nenhuma migration pendente.' . PHP_EOL
         : "  Concluído: {$executadas} migration(s)." . PHP_EOL;
 }
+
+echo '  Usuário: ' . DatabaseConfig::migrationUsername() . PHP_EOL;

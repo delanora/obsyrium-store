@@ -69,11 +69,17 @@ Extensões adicionais devem ser documentadas quando forem introduzidas pelo proj
 │   ├── Services/
 │   ├── Support/
 │   └── Helpers/
+├── bin/
+│   └── check-env.php
 ├── config/
 ├── database/
 │   ├── migrations/
+│   ├── backup.php
 │   ├── migrate.php
+│   ├── restore.php
 │   └── seed.php
+├── deploy/
+│   └── logrotate.d/
 ├── public/
 │   ├── assets/
 │   │   ├── css/
@@ -91,10 +97,12 @@ Extensões adicionais devem ser documentadas quando forem introduzidas pelo proj
 │       └── errors/
 ├── routes/
 ├── storage/
+│   ├── backups/
 │   ├── logs/
 │   └── uploads/
 ├── tests/
 ├── .env.example
+├── .env.production.example
 ├── .gitignore
 ├── composer.json
 ├── AGENTS.md
@@ -161,7 +169,11 @@ Rollback do virtual host: `a2dissite obsyrium-store && a2ensite 000-default && a
 - Escuta somente em `127.0.0.1:3306` (`bind-address = 127.0.0.1`), sem exposição na rede.
 - `datadir` em `/var/lib/mysql/`.
 - Autenticação do usuário `root` do SGBD via soquete Unix (`unix_socket`), sem senha em texto plano.
-- Banco `obsyrium_store` criado com `utf8mb4` / `utf8mb4_unicode_ci` e um usuário dedicado do banco, com privilégios restritos a esse schema (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `INDEX`, `DROP`, `REFERENCES`, `CREATE TEMPORARY TABLES`, `LOCK TABLES`). O nome e a senha ficam só no `.env` da VM (permissão `640`, dono do processo web) e nunca são versionados nem exibidos.
+- Banco `obsyrium_store` criado com `utf8mb4` / `utf8mb4_unicode_ci` com **três usuários, um papel cada**, todos com senha só no `.env` da VM (permissão `640`, dono do processo web) e nunca versionada:
+  - `obsyrium` — aplicação: apenas `SELECT`, `INSERT`, `UPDATE`, `DELETE` e `LOCK TABLES`. Não cria, altera nem apaga tabela: uma falha de código não consegue derrubar o schema.
+  - `obsyrium_migrator` — migrations, testes e restore: `ALL` no schema, porque precisa de `CREATE`, `ALTER` e `DROP`. Usado por `database/migrate.php`, `tests/Support/Database.php` e `database/restore.php`.
+  - `obsyrium_backup` — `mysqldump`: `SELECT`, `SHOW VIEW`, `TRIGGER`, `EVENT` e `LOCK TABLES`, sem escrita. Usado por `database/backup.php`.
+  - As credenciais de migration e de backup são opcionais no `.env` (`DB_MIGRATION_*` e `DB_BACKUP_*`); sem elas, cada script cai no usuário da aplicação, o que serve para desenvolvimento local. Em produção, `bin/check-env.php` exige os três distintos.
 - A conexão usa PDO com `utf8mb4`, `ERRMODE_EXCEPTION`, `FETCH_ASSOC` e `EMULATE_PREPARES` desligado, montada por `config/Database.php` e entregue por `app/Database/Connection.php`.
 
 ### 5.3 Proxy
@@ -188,8 +200,17 @@ APP_INDEX_KEY=
 DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_DATABASE=
+# Aplicação: só leitura e escrita de dados.
 DB_USERNAME=
 DB_PASSWORD=
+# Migrations: único com DDL (CREATE, ALTER, DROP).
+DB_MIGRATION_USERNAME=
+DB_MIGRATION_PASSWORD=
+# mysqldump: só leitura.
+DB_BACKUP_USERNAME=
+DB_BACKUP_PASSWORD=
+# Cópia de cada backup para fora do servidor; {file} vira o caminho do arquivo.
+BACKUP_REMOTE_COMMAND=
 
 # Integrações externas — preencher somente quando implementadas
 PAYMENT_PROVIDER=
@@ -203,7 +224,9 @@ MAIL_PASSWORD=
 MAIL_FROM_ADDRESS=
 ```
 
-`.env` não deve ser versionado. O arquivo `.env.example` deve conter apenas nomes de variáveis e valores fictícios ou vazios.
+`.env` não deve ser versionado. O arquivo `.env.example` deve conter apenas nomes de variáveis e valores fictícios ou vazios. Para produção existe um modelo próprio, o `.env.production.example`, com `APP_ENV=production`, `APP_DEBUG=false`, HTTPS e os três usuários do banco separados.
+
+Antes de publicar, `php bin/check-env.php` confere o arquivo e sai com código 1 se algo obrigatório estiver errado (ambiente diferente de `production`, debug ligado, URL sem HTTPS, chave inválida, usuário de migrations igual ao da aplicação). Avisos — como a cópia do backup ainda não configurada — não derrubam o comando.
 
 ### 6.1 Leitura do `.env`
 
@@ -346,8 +369,8 @@ Regras mínimas:
 - O diretório `database/migrations/` guarda um arquivo por mudança de schema, nomeado `AAAA_MM_DD_NNNNNN_descricao.php`. Cada arquivo devolve um `callable(PDO)` que executa o DDL.
 - `php database/migrate.php` aplica as pendentes e registra o nome na tabela `migrations`; `php database/migrate.php --status` mostra o estado de cada arquivo. Atalhos: `composer db:migrate` e `composer db:seed`.
 - `php database/seed.php` popula dados de demonstração (2 categorias, 8 estampas, 5 tamanhos por peça, estoque e imagem). Ele limpa as tabelas da vitrine antes de inserir e só roda com `APP_ENV=local` ou `development` — sem `APP_ENV` declarado, para.
-- `php database/backup.php` (ou `composer db:backup`) gera `storage/backups/<banco>_<data>.sql.gz` com `mysqldump`, entregando as credenciais por um arquivo temporário de permissão 600 (a senha não passa pela linha de comando) e mantendo os 7 arquivos mais novos (`--keep=N` muda o limite, `--output=DIR` muda o destino).
-- `php database/restore.php ARQUIVO.sql[.gz] [--database=NOME] [--force]` restaura um backup e recusa o banco da loja — ou um nome que não termine em `_test`/`_restore` — sem `--force`, porque restaurar apaga as tabelas existentes. Ao final confere que o banco abre e conta as tabelas.
+- `php database/backup.php` (ou `composer db:backup`) gera `storage/backups/<banco>_<data>.sql.gz` com `mysqldump`, usando o usuário de backup e entregando a senha por um arquivo temporário de permissão 600 (ela não passa pela linha de comando) e mantendo os 7 arquivos mais novos (`--keep=N` muda o limite, `--output=DIR` muda o destino). Se `BACKUP_REMOTE_COMMAND` estiver definida, roda o comando com `{file}` trocado pelo caminho do arquivo e sai com código 1 quando o envio falha — o backup local permanece.
+- `php database/restore.php ARQUIVO.sql[.gz] [--database=NOME] [--force]` restaura um backup com o usuário de migrations e recusa o banco da loja — ou um nome que não termine em `_test`/`_restore` — sem `--force`, porque restaurar apaga as tabelas existentes. Ao final confere que o banco abre e conta as tabelas.
 - **Rotina na VM**: o cron do `root` roda `php database/backup.php --keep=14` todos os dias às 3h15 e registra a saída em `storage/logs/backup.log`. Antes de uma migration, gere um backup à mão (`php database/backup.php`) e ensaie o restore num banco de ensaio.
 - Tabelas atuais: `categories`, `products`, `product_variants`, `stock`, `stock_movements`, `product_images`, `users`, `addresses`, `carts`, `cart_items`, `login_attempts` e `migrations`.
 - `carts` guarda um carrinho aberto por cliente (chave única em `user_id`) e `cart_items` um item por variação, com a quantidade. O preço não é copiado para o carrinho: o total é sempre lido de `products.price_cents`, e é o pedido que guarda o preço praticado no fechamento.
@@ -374,13 +397,84 @@ A suíte cobre autenticação, autorização, cálculo de valores, estoque, pedi
 - O document root do servidor web deve apontar exclusivamente para `public/`.
 - Arquivos `.env`, código-fonte, logs e diretórios internos não devem ser acessíveis diretamente pela web.
 - Utilizar usuário de sistema dedicado para a aplicação.
-- Conceder permissões mínimas necessárias.
-- Manter backups do banco de dados e dos arquivos persistentes. Na VM, o cron diário do usuário de deploy chama `database/backup.php`; os arquivos ficam em `storage/backups/` e a retenção padrão guarda os 14 mais recentes.
-- Ensaie o restore antes de confiar no backup: `php database/restore.php <arquivo> --database=obsyrium_store_restore` cria/restaura um banco de ensaio, e o teste automatizado faz o mesmo ciclo (dump, esvaziar, restaurar) contra o banco descartável.
-- Manter `APP_DEBUG` desligado em produção: com ele desligado, o trace do log não carrega argumentos de função (`zend.exception_ignore_args`).
+- Conceder permissões mínimas necessárias — o banco segue a mesma ideia, com um usuário por papel (§5.2).
+- Manter `APP_DEBUG` desligado em produção: com ele desligado, o trace do log não carrega argumentos de função (`zend.exception_ignore_args`). Com `APP_ENV=production`, um `APP_DEBUG=true` esquecido é ignorado pelo front controller.
 - Manter `AllowOverride` restrito ao `public/`: o `.htaccess` de roteamento só é necessário ali; nas demais pastas, `AllowOverride None` evita que um arquivo enviado passe a valer como configuração.
-- Registrar procedimento de rollback para deploys e migrations.
 - Não executar migrations destrutivas sem backup e plano de reversão.
+
+### 13.1 Passo a passo do deploy
+
+```bash
+cd /var/www/html/obsyrium-store
+
+# 1. Backup antes de tudo: é o ponto de volta se a migration der errado.
+php database/backup.php --keep=14
+
+# 2. Código na versão publicada.
+git fetch --tags
+git checkout <tag-ou-commit>
+composer install --no-dev --optimize-autoloader
+
+# 3. Ambiente (primeira vez ou quando o modelo mudar). Precisa terminar
+#    com "Ambiente pronto para produção".
+php bin/check-env.php
+
+# 4. Schema, com o usuário de migrations (DB_MIGRATION_USERNAME).
+php database/migrate.php --status
+php database/migrate.php
+
+# 5. Recarregar o PHP: com mod_php, o processo guarda o código antigo em cache.
+systemctl reload apache2
+
+# 6. Fumaça: home 200, login do cliente, painel e um pedido de teste.
+```
+
+A VM atual não tem `curl`: use o navegador ou `php -r 'echo file_get_contents("http://127.0.0.1/");'` para a fumaça. O deploy do código nesta VM é feito por `tar` por SSH enquanto não houver CI; o procedimento acima é o mesmo, com o passo 2 trocado por `git pull`/`checkout` no servidor.
+
+### 13.2 Rollback
+
+**Só código** (a migration aplicada não atrapalha a versão anterior):
+
+```bash
+git checkout <commit-anterior>
+composer install --no-dev --optimize-autoloader
+systemctl reload apache2
+```
+
+As migrations não têm `down`. Reverter schema é restaurar dados, então trate como último recurso:
+
+```bash
+# 1. Ensaie num banco descartável, criado para isso:
+mysql -e 'CREATE DATABASE IF NOT EXISTS obsyrium_store_restore CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+mysql -e "GRANT ALL ON obsyrium_store_restore.* TO 'obsyrium_migrator'@'localhost'"
+php database/restore.php storage/backups/obsyrium_store_<data>.sql.gz --database=obsyrium_store_restore
+
+# 2. Conferido o ensaio, restaure o banco da loja (o --force é a confirmação):
+php database/restore.php storage/backups/obsyrium_store_<data>.sql.gz --force
+```
+
+Restaurar perde tudo o que entrou depois do backup (pedidos, cadastros): prefira voltar o código e deixar o schema como está quando a versão antiga ainda funciona com ele.
+
+### 13.3 Rotação de logs
+
+O arquivo `deploy/logrotate.d/obsyrium` roda diariamente, guarda 14 rotações e comprime, usando `copytruncate` porque o PHP mantém o descritor aberto:
+
+```bash
+install -m 644 deploy/logrotate.d/obsyrium /etc/logrotate.d/obsyrium
+logrotate -d /etc/logrotate.d/obsyrium   # simulação
+logrotate -f /etc/logrotate.d/obsyrium   # força uma rotação, para conferir
+```
+
+### 13.4 Backup fora do servidor
+
+O backup local não protege contra a perda da VM. `database/backup.php` chama `BACKUP_REMOTE_COMMAND` depois de gravar, com `{file}` trocado pelo caminho do arquivo:
+
+```dotenv
+# rclone com um remoto S3 já configurado em /root/.config/rclone/rclone.conf
+BACKUP_REMOTE_COMMAND=rclone copy {file} obsyrium-backup:obsyrium-store/backups/
+```
+
+O envio roda no mesmo cron das 3h15. Falha de envio sai com código 1 e aparece no `storage/logs/backup.log`; o arquivo local continua onde estava. Enquanto `BACKUP_REMOTE_COMMAND` estiver vazia, `bin/check-env.php` mostra um aviso — não uma falha.
 
 ## 14. Integrações
 
@@ -893,7 +987,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (250 testes, 2.347 asserções)**:
+- **Cobertura atual (255 testes, 2.368 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
   - **Conta**: perfil com telefone normalizado e telefone apagado, recusa de nome/telefone inválidos, troca de e-mail com senha atual e unicidade, troca de senha com senha atual e recusa de repetir a antiga, primeiro endereço principal, posse do endereço em edição/remoção, troca do principal e promoção de outro ao remover o principal. Pela HTTP, `/conta`, `/conta/compras` e `/conta/enderecos` sem sessão caem em `/login`; exclusão e exportação sem CSRF ou com token errado respondem 403 sem alterar conta, endereço ou carrinho; exportação com CSRF entrega o JSON sem o hash da senha.
@@ -928,7 +1022,8 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **AfterResponse**: em processo separado, a tarefa roda depois do corpo (o `corpo` sai antes e o arquivo é gravado depois) e uma tarefa que lança exceção não muda a resposta nem o código de saída, deixando o registro no log.
 - **CRUD de produtos (HTTP)**: cadastro com nome, endereço, cor, material, peso, preços, subcategoria, tamanhos, saldo por tamanho e foto no mesmo POST — preço em centavos, SKU `SLUG-TAMANHO`, vínculo de categoria, arquivo no disco e aviso de modelo criado; validações de nome, endereço, cor, material, peso, preço, saldo e categoria devolvendo o formulário sem gravar; endereço de outro produto recusado; foto falsa mantém o modelo e avisa; edição trocando campos, tirando da loja e movendo a categoria; subcategoria como raiz e filha de outra mãe recusadas; rotas exigindo sessão e CSRF.
 - **CRUD de categorias (HTTP)**: raiz e subcategoria com slug automático e posição; nome curto, slug repetido, subcategoria sem mãe e neta recusados; edição renomeando (muda o slug), escondendo da loja e recusando categoria dentro dela mesma ou que tem filhas; subir/descer entre irmãs; exclusão só de categoria vazia, com bloqueio por subcategoria e por produto; sessão e CSRF exigidos.
-- **Backup e restauro**: dump do banco de teste, banco esvaziado e restore devolvendo cliente, endereço, produto, preço e estoque; retenção deixando só o número configurado de arquivos; restore recusando o banco da loja sem `--force`.
+- **Backup e restauro**: dump do banco de teste, banco esvaziado e restore devolvendo cliente, endereço, produto, preço e estoque; retenção deixando só o número configurado de arquivos; restore recusando o banco da loja sem `--force`; cópia para fora do servidor feita e falha de envio interrompendo o comando sem apagar o arquivo local.
+- **Ambiente de produção**: `bin/check-env.php` aprovando um `.env` completo e recusando debug ligado, URL sem HTTPS e usuário de migrations igual ao da aplicação.
 - **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`) e dos binários `mysqldump` e `mysql` para o teste de backup.
 - **Antes do push**: o hook versionado `.githooks/pre-push` roda `php -l` em todo PHP versionado e depois `composer test` contra `obsyrium_store_test`; qualquer falha aborta o push. Ative uma vez por clone com `git config core.hooksPath .githooks` (já ativo no servidor). O hook exige `vendor/bin/phpunit` instalado (`composer install`, sem `--no-dev`). Em produção operada como root, ele define `COMPOSER_ALLOW_SUPERUSER=1` só para o Composer. Para testar sem enviar nada: `git hook run pre-push`.
 - **Limite**: não há CI; a verificação automática acontece no push local e depende do hook estar ativado no clone.

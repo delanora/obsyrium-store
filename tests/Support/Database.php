@@ -13,10 +13,11 @@ use RuntimeException;
 /**
  * Banco de teste descartável.
  *
- * Usa as mesmas credenciais do `.env`, mas num banco separado cujo nome termina
- * em `_test`. O bootstrap apaga as tabelas e roda todas as migrations; cada
- * teste limpa os dados antes de começar. Nunca aponta para o banco da loja: se
- * o nome não terminar em `_test` ou for igual a `DB_DATABASE`, a suíte para.
+ * Usa o usuário das migrations — o único com CREATE e DROP — num banco
+ * separado cujo nome termina em `_test`. O bootstrap apaga as tabelas e roda
+ * todas as migrations; cada teste limpa os dados antes de começar. Nunca aponta
+ * para o banco da loja: se o nome não terminar em `_test` ou for igual a
+ * `DB_DATABASE`, a suíte para.
  */
 final class Database
 {
@@ -64,8 +65,8 @@ final class Database
                     $name,
                     Config::CHARSET
                 ),
-                Config::username(),
-                Config::password(),
+                Config::migrationUsername(),
+                Config::migrationPassword(),
                 Config::options()
             );
         } catch (PDOException $erro) {
@@ -77,7 +78,7 @@ final class Database
                 $name,
                 $name,
                 $name,
-                Config::username()
+                Config::migrationUsername()
             ), 0, $erro);
         }
 

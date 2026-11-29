@@ -13,9 +13,12 @@ declare(strict_types=1);
  * `_restore`: restaurar apaga as tabelas existentes, então o caminho errado
  * tem de ser uma decisão explícita.
  *
- * Depois de restaurar, confere que o banco abre e conta as tabelas criadas.
+ * Usa o usuário das migrations: restaurar recria tabelas, privilégio que a
+ * aplicação não tem. Depois de restaurar, confere que o banco abre e conta as
+ * tabelas criadas.
  */
 
+use Config\Database as DatabaseConfig;
 use Config\Env;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -125,8 +128,8 @@ $escapar = static fn (string $valor): string => str_replace(['\\', '"'], ['\\\\'
 file_put_contents($credenciais, "[client]\n"
     . 'host="' . $escapar((string) Env::get('DB_HOST', '127.0.0.1')) . '"' . PHP_EOL
     . 'port=' . (int) Env::get('DB_PORT', '3306') . PHP_EOL
-    . 'user="' . $escapar((string) Env::get('DB_USERNAME', '')) . '"' . PHP_EOL
-    . 'password="' . $escapar((string) Env::get('DB_PASSWORD', '')) . '"' . PHP_EOL);
+    . 'user="' . $escapar(DatabaseConfig::migrationUsername()) . '"' . PHP_EOL
+    . 'password="' . $escapar(DatabaseConfig::migrationPassword()) . '"' . PHP_EOL);
 
 chmod($credenciais, 0600);
 
@@ -197,8 +200,8 @@ $pdo = new PDO(
         (int) Env::get('DB_PORT', '3306'),
         $destino
     ),
-    (string) Env::get('DB_USERNAME', ''),
-    (string) Env::get('DB_PASSWORD', ''),
+    DatabaseConfig::migrationUsername(),
+    DatabaseConfig::migrationPassword(),
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
 );
 
