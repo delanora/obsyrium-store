@@ -85,6 +85,14 @@ return static function (Router $router): void {
     $router->get('/admin/login', [AdminController::class, 'showLogin']);
     $router->post('/admin/login', [AdminController::class, 'login']);
     $router->post('/admin/logout', [AdminController::class, 'logout']);
+    $router->get('/admin/clientes', [AdminController::class, 'customers']);
+    $router->get('/admin/clientes/{id}', [AdminController::class, 'customer']);
+    $router->post('/admin/clientes/{id}/situacao', [AdminController::class, 'toggleCustomer']);
+    $router->get('/admin/equipe', [AdminController::class, 'team']);
+    $router->post('/admin/equipe', [AdminController::class, 'createTeamMember']);
+    $router->post('/admin/equipe/{id}/papel', [AdminController::class, 'updateTeamRole']);
+    $router->post('/admin/equipe/{id}/situacao', [AdminController::class, 'toggleTeamMember']);
+    $router->get('/admin/auditoria', [AdminController::class, 'audit']);
     $router->get('/admin/pedidos', [AdminController::class, 'orders']);
     $router->get('/admin/pedidos/exportar', [AdminController::class, 'exportOrders']);
     $router->get('/admin/pedidos/{number}/separacao', [AdminController::class, 'pickList']);

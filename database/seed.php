@@ -6,15 +6,21 @@ declare(strict_types=1);
  * Seed de demonstração: categorias, 8 estampas, tamanhos, estoque e imagem.
  *
  *   php database/seed.php
+ *   php database/seed.php --database=obsyrium_store_test
  *
  * Só roda com o ambiente declarado: sem APP_ENV (ou com valor fora de
  * local/development), o script para antes de tocar no banco. Ele limpa as
  * tabelas da vitrine antes de inserir, então serve para ambiente local, nunca
  * para dados reais. O padrão de antes — considerar local quando a variável
  * faltava — fazia um arquivo .env copiado pela metade apagar a base de pé.
+ *
+ * O seed não usa DDL: apaga e insere com o usuário da aplicação. `--database`
+ * aponta para outro banco (usado pelos testes), com a mesma trava do restore —
+ * o nome precisa terminar em `_test`/`_restore`, salvo `--force`.
  */
 
 use App\Database\Connection;
+use Config\Database as DatabaseConfig;
 use Config\Env;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -52,14 +58,58 @@ $produtos = [
 
 $tamanhos = ['PP', 'P', 'M', 'G', 'GG'];
 
-$pdo = Connection::get();
+$opcoes = getopt('', ['database::', 'force']);
+$bancoPadrao = (string) Env::get('DB_DATABASE', '');
+$banco = is_string($opcoes['database'] ?? null) && $opcoes['database'] !== ''
+    ? (string) $opcoes['database']
+    : $bancoPadrao;
+$forcar = isset($opcoes['force']);
+
+if (preg_match('/^[A-Za-z0-9_]+$/', $banco) !== 1) {
+    fwrite(STDERR, 'Nome de banco inválido: ' . $banco . PHP_EOL);
+    exit(1);
+}
+
+if (
+    $banco !== $bancoPadrao
+    && !$forcar
+    && !str_ends_with($banco, '_test')
+    && !str_ends_with($banco, '_restore')
+) {
+    fwrite(STDERR, sprintf(
+        'Seeder bloqueado: %s não termina em _test nem em _restore. Repita com --force se for de propósito.' . PHP_EOL,
+        $banco
+    ));
+    exit(1);
+}
+
+$pdo = $banco === $bancoPadrao
+    ? Connection::get()
+    : new PDO(
+        sprintf(
+            'mysql:host=%s;port=%d;dbname=%s;charset=%s',
+            Env::get('DB_HOST', '127.0.0.1'),
+            Env::int('DB_PORT', 3306),
+            $banco,
+            DatabaseConfig::CHARSET
+        ),
+        DatabaseConfig::username(),
+        DatabaseConfig::password(),
+        DatabaseConfig::options()
+    );
 
 try {
     $pdo->beginTransaction();
 
+    // O catálogo é preso por carrinhos, movimentações e pedidos. Apagar primeiro
+    // quem aponta para ele evita o erro de chave estrangeira; pedido não é
+    // tocado — quem tem pedido não reseeda o catálogo.
     $pdo->exec('DELETE FROM product_images');
+    $pdo->exec('DELETE FROM cart_items');
+    $pdo->exec('DELETE FROM stock_movements');
     $pdo->exec('DELETE FROM stock');
     $pdo->exec('DELETE FROM product_variants');
+    $pdo->exec('DELETE FROM product_categories');
     $pdo->exec('DELETE FROM products');
     $pdo->exec('DELETE FROM categories');
 
@@ -116,8 +166,22 @@ try {
 
     $pdo->commit();
 } catch (Throwable $erro) {
-    $pdo->rollBack();
-    fwrite(STDERR, 'Falha no seed: ' . $erro->getMessage() . PHP_EOL);
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+
+    $mensagem = $erro->getMessage();
+
+    if (str_contains($mensagem, 'foreign key') || str_contains($mensagem, 'Cannot delete')) {
+        fwrite(
+            STDERR,
+            'Seed bloqueado: há pedidos apontando para o catálogo. O seed não apaga pedidos; '
+            . 'rode em um banco sem pedidos ou limpe-os de propósito antes.' . PHP_EOL
+        );
+        exit(1);
+    }
+
+    fwrite(STDERR, 'Falha no seed: ' . $mensagem . PHP_EOL);
     exit(1);
 }
 

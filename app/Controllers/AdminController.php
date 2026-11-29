@@ -6,11 +6,15 @@ namespace App\Controllers;
 
 use App\Database\Connection;
 use App\Repositories\AdminRepository;
+use App\Repositories\AuditLogRepository;
 use App\Repositories\LoginAttemptRepository;
 use App\Repositories\StockMovementRepository;
 use App\Services\AdminAuthService;
+use App\Services\AdminTeamService;
+use App\Services\AuditService;
 use App\Services\CategoryService;
 use App\Services\ContactService;
+use App\Services\CustomerService;
 use App\Services\DashboardService;
 use App\Services\HomeHeroService;
 use App\Services\LoginThrottle;
@@ -22,6 +26,7 @@ use App\Services\ProductAdminService;
 use App\Services\ShippingService;
 use App\Services\SizeGuideService;
 use App\Services\StockService;
+use App\Support\AdminRole;
 use App\Support\AfterResponse;
 use App\Support\Auth;
 use App\Support\Cep;
@@ -262,6 +267,12 @@ final class AdminController
                 mb_strtolower(OrderService::statusLabel($novoStatus))
             ));
 
+            $this->auditService()->record(
+                'pedido.situacao',
+                sprintf('Pedido %s passou para %s', $numero, mb_strtolower(OrderService::statusLabel($novoStatus))),
+                'pedido'
+            );
+
             AfterResponse::run(function () use ($numero, $novoStatus): void {
                 $this->notifyCustomer($numero, $novoStatus);
             });
@@ -377,6 +388,15 @@ final class AdminController
             $motivo,
             (string) ($admin['name'] ?? '')
         );
+
+        if ($erro === null) {
+            $this->auditService()->record(
+                'estoque.ajuste',
+                sprintf('Variação #%d com saldo %d', $variacaoId, (int) $saldo),
+                'estoque',
+                $variacaoId
+            );
+        }
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Saldo atualizado.');
 
@@ -574,6 +594,10 @@ final class AdminController
 
         $id = (int) ($_POST['categoria_apagar'] ?? 0);
         $erro = (new CategoryService(Connection::get()))->delete($id);
+
+        if ($erro === null) {
+            $this->auditService()->record('categoria.apagada', sprintf('Categoria #%d apagada', $id), 'categoria', $id);
+        }
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Categoria apagada.');
 
@@ -852,6 +876,14 @@ final class AdminController
         $numero = (string) ($params['number'] ?? '');
         $erro = (new OrderService(Connection::get()))
             ->saveTracking($numero, (string) ($_POST['tracking_code'] ?? ''));
+
+        if ($erro === null) {
+            $this->auditService()->record(
+                'pedido.rastreio',
+                sprintf('Rastreio do pedido %s salvo', $numero),
+                'pedido'
+            );
+        }
 
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Código de rastreio salvo.');
 
@@ -1295,6 +1327,8 @@ final class AdminController
             return;
         }
 
+        $this->auditService()->record('produto.editado', sprintf('Produto #%d atualizado', $id), 'produto', $id);
+
         Session::flash('success', 'Produto atualizado.');
 
         $this->redirect($this->stockUrl($_POST));
@@ -1491,6 +1525,15 @@ final class AdminController
             (string) ($admin['name'] ?? '')
         );
 
+        if ($erro === null) {
+            $this->auditService()->record(
+                'estoque.ajuste',
+                sprintf('Produto #%d, variação #%d com saldo %d', $id, $variacaoId, (int) $saldo),
+                'estoque',
+                $variacaoId
+            );
+        }
+
         Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Saldo atualizado.');
 
         $this->redirect($this->productUrl($id, $_POST));
@@ -1508,7 +1551,247 @@ final class AdminController
             $this->redirect('/admin/login');
         }
 
+        // A permissão vem do papel gravado na conta, não do formulário. A ação
+        // sem permissão declarada é negada: o teste de cobertura do mapa avisa
+        // quando uma rota nova nasce sem papel definido.
+        $permissao = AdminRole::permissionFor($this->currentAction());
+
+        if ($permissao === null || !AdminRole::allows((string) $admin['role'], $permissao)) {
+            $this->forbidden();
+        }
+
         return $admin;
+    }
+
+    /**
+     * Nome da ação pública que chamou `admin()`. É o elo entre a rota e o mapa
+     * de permissões, sem repetir a verificação em cada método.
+     *
+     * A pilha é percorrida até a primeira função que o mapa conhece: um helper
+     * intermediário (ou uma ação nova, fora do mapa) não pode virar a chave da
+     * permissão. Ação desconhecida volta vazia e é negada.
+     */
+    private function currentAction(): string
+    {
+        foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $quadro) {
+            $nome = (string) ($quadro['function'] ?? '');
+
+            if ($nome !== '' && AdminRole::permissionFor($nome) !== null) {
+                return $nome;
+            }
+        }
+
+        return '';
+    }
+
+    private function forbidden(): never
+    {
+        http_response_code(403);
+        header('Content-Type: text/html; charset=UTF-8');
+
+        $adminAtual = Auth::admin();
+
+        require dirname(__DIR__, 2) . '/resources/views/errors/403.php';
+
+        exit;
+    }
+
+    private function auditService(): AuditService
+    {
+        return new AuditService(new AuditLogRepository(Connection::get()));
+    }
+
+    private function customerService(): CustomerService
+    {
+        return new CustomerService(Connection::get());
+    }
+
+    private function teamService(): AdminTeamService
+    {
+        return new AdminTeamService(new AdminRepository(Connection::get()));
+    }
+
+    public function customers(): void
+    {
+        $admin = $this->admin();
+
+        $clientes = $this->customerService()->list(
+            isset($_GET['q']) ? (string) $_GET['q'] : '',
+            (int) ($_GET['pagina'] ?? 1)
+        );
+
+        $this->render('clientes', 'Clientes — Administração Obsyrium', $admin, 'clientes', [
+            'clientes' => $clientes,
+        ]);
+    }
+
+    /**
+     * @param array<string, string> $params
+     */
+    public function customer(array $params): void
+    {
+        $admin = $this->admin();
+        $id = (int) ($params['id'] ?? 0);
+        $cliente = $this->customerService()->detail($id);
+
+        if ($cliente === null) {
+            Session::flash('error', 'Cliente não encontrado.');
+            $this->redirect('/admin/clientes');
+        }
+
+        $this->render('cliente', 'Cliente — Administração Obsyrium', $admin, 'clientes', [
+            'cliente' => $cliente,
+        ]);
+    }
+
+    /**
+     * @param array<string, string> $params
+     */
+    public function toggleCustomer(array $params): void
+    {
+        $this->admin();
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $id = (int) ($params['id'] ?? 0);
+        $ativo = (string) ($_POST['is_active'] ?? '') === '1';
+        $erro = $this->customerService()->setActive($id, $ativo);
+
+        if ($erro === null) {
+            $this->auditService()->record(
+                'cliente.situacao',
+                sprintf('Cliente #%d %s', $id, $ativo ? 'reativado' : 'desativado'),
+                'cliente',
+                $id
+            );
+        }
+
+        Session::flash(
+            $erro === null ? 'success' : 'error',
+            $erro ?? ($ativo ? 'Cliente reativado.' : 'Cliente desativado.')
+        );
+
+        $this->redirect('/admin/clientes/' . $id);
+    }
+
+    public function team(): void
+    {
+        $admin = $this->admin();
+
+        $this->renderTeam($admin, $this->teamService()->all());
+    }
+
+    public function createTeamMember(): void
+    {
+        $admin = $this->admin();
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $resultado = $this->teamService()->create($_POST);
+
+        if ($resultado['errors'] !== []) {
+            $this->renderTeam($admin, $this->teamService()->all(), $resultado['errors'], $resultado['values']);
+
+            return;
+        }
+
+        $this->auditService()->record(
+            'equipe.criada',
+            sprintf('Membro %s criado como %s', $resultado['email'], AdminRole::label($resultado['role'])),
+            'admin',
+            $resultado['id']
+        );
+
+        Session::flash('success', 'Membro da equipe criado.');
+        $this->redirect('/admin/equipe');
+    }
+
+    /**
+     * @param array<string, string> $params
+     */
+    public function updateTeamRole(array $params): void
+    {
+        $admin = $this->admin();
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $id = (int) ($params['id'] ?? 0);
+        $papel = (string) ($_POST['role'] ?? '');
+        $erro = $this->teamService()->updateRole($id, $papel, (int) $admin['id']);
+
+        if ($erro === null) {
+            $this->auditService()->record(
+                'equipe.papel',
+                sprintf('Membro #%d agora é %s', $id, AdminRole::label($papel)),
+                'admin',
+                $id
+            );
+        }
+
+        Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Papel atualizado.');
+
+        $this->redirect('/admin/equipe');
+    }
+
+    /**
+     * @param array<string, string> $params
+     */
+    public function toggleTeamMember(array $params): void
+    {
+        $admin = $this->admin();
+
+        if (!$this->csrfOk()) {
+            return;
+        }
+
+        $id = (int) ($params['id'] ?? 0);
+        $erro = $this->teamService()->toggle($id, (int) $admin['id']);
+
+        if ($erro === null) {
+            $this->auditService()->record(
+                'equipe.situacao',
+                sprintf('Acesso do membro #%d alterado', $id),
+                'admin',
+                $id
+            );
+        }
+
+        Session::flash($erro === null ? 'success' : 'error', $erro ?? 'Acesso atualizado.');
+
+        $this->redirect('/admin/equipe');
+    }
+
+    public function audit(): void
+    {
+        $admin = $this->admin();
+        $servico = $this->auditService();
+        $acao = (string) ($_GET['acao'] ?? '');
+
+        $this->render('auditoria', 'Auditoria — Administração Obsyrium', $admin, 'auditoria', [
+            'auditoria' => $servico->page((int) ($_GET['pagina'] ?? 1), $acao),
+            'acoes' => $servico->actions(),
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed>  $admin
+     * @param list<array<string, mixed>> $equipe
+     * @param array<string, string> $erros
+     * @param array<string, string> $valores
+     */
+    private function renderTeam(array $admin, array $equipe, array $erros = [], array $valores = []): void
+    {
+        $this->render('equipe', 'Equipe — Administração Obsyrium', $admin, 'equipe', [
+            'equipe' => $equipe,
+            'erros' => $erros,
+            'valores' => $valores,
+        ]);
     }
 
     private function products(): ProductAdminService
@@ -1884,6 +2167,11 @@ final class AdminController
         $adminEstados = $contexto['estados'] ?? [];
         $adminTeste = $contexto['teste'] ?? null;
         $adminCallback = (string) ($contexto['callback'] ?? '');
+        $adminClientes = $contexto['clientes'] ?? [];
+        $adminCliente = $contexto['cliente'] ?? null;
+        $adminEquipe = $contexto['equipe'] ?? [];
+        $adminAuditoria = $contexto['auditoria'] ?? [];
+        $adminAcoes = $contexto['acoes'] ?? [];
 
         // O contador da aba Mensagens aparece em todas as telas do painel; a
         // própria aba já calculou as contagens, então reaproveita o resultado.

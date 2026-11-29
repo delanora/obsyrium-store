@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Support\AdminRole;
 use App\Support\Csrf;
 
 /*
@@ -32,18 +33,30 @@ $flash = App\Support\Session::takeFlash();
 $adminAba = $adminAba ?? 'dashboard';
 $adminMensagensNaoLidas = (int) ($adminMensagensNaoLidas ?? 0);
 
+$papel = (string) ($adminAtual['role'] ?? AdminRole::ADMIN);
+
 $adminItens = [
-	'dashboard' => ['rotulo' => 'Dashboard', 'href' => '/admin'],
-	'home' => ['rotulo' => 'Página inicial', 'href' => '/admin/pagina-inicial'],
-	'pedidos' => ['rotulo' => 'Pedidos', 'href' => '/admin/pedidos'],
-	'frete' => ['rotulo' => 'Frete', 'href' => '/admin/frete'],
-	'estoque' => ['rotulo' => 'Estoque', 'href' => '/admin/estoque'],
-	'categorias' => ['rotulo' => 'Categorias', 'href' => '/admin/categorias'],
-	'paginas' => ['rotulo' => 'Páginas', 'href' => '/admin/paginas'],
-	'medidas' => ['rotulo' => 'Guia de medidas', 'href' => '/admin/guia-de-medidas'],
-	'contato' => ['rotulo' => 'Contato', 'href' => '/admin/contato'],
-	'mensagens' => ['rotulo' => 'Mensagens', 'href' => '/admin/mensagens'],
+	'dashboard' => ['rotulo' => 'Dashboard', 'href' => '/admin', 'permissao' => 'painel.ver'],
+	'home' => ['rotulo' => 'Página inicial', 'href' => '/admin/pagina-inicial', 'permissao' => 'conteudo.gerir'],
+	'pedidos' => ['rotulo' => 'Pedidos', 'href' => '/admin/pedidos', 'permissao' => 'pedidos.ver'],
+	'clientes' => ['rotulo' => 'Clientes', 'href' => '/admin/clientes', 'permissao' => 'clientes.ver'],
+	'frete' => ['rotulo' => 'Frete', 'href' => '/admin/frete', 'permissao' => 'frete.gerir'],
+	'estoque' => ['rotulo' => 'Estoque', 'href' => '/admin/estoque', 'permissao' => 'estoque.ver'],
+	'categorias' => ['rotulo' => 'Categorias', 'href' => '/admin/categorias', 'permissao' => 'catalogo.gerir'],
+	'paginas' => ['rotulo' => 'Páginas', 'href' => '/admin/paginas', 'permissao' => 'conteudo.gerir'],
+	'medidas' => ['rotulo' => 'Guia de medidas', 'href' => '/admin/guia-de-medidas', 'permissao' => 'conteudo.gerir'],
+	'contato' => ['rotulo' => 'Contato', 'href' => '/admin/contato', 'permissao' => 'conteudo.gerir'],
+	'mensagens' => ['rotulo' => 'Mensagens', 'href' => '/admin/mensagens', 'permissao' => 'mensagens.gerir'],
+	'equipe' => ['rotulo' => 'Equipe', 'href' => '/admin/equipe', 'permissao' => 'equipe.gerir'],
+	'auditoria' => ['rotulo' => 'Auditoria', 'href' => '/admin/auditoria', 'permissao' => 'auditoria.ver'],
 ];
+
+// Só aparece o que o papel da conta pode abrir: a permissão é a mesma que o
+// controller confere, então esconder o link é conveniência, não a proteção.
+$adminItens = array_filter(
+	$adminItens,
+	static fn (array $item): bool => AdminRole::allows($papel, (string) $item['permissao'])
+);
 ?><!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -67,7 +80,7 @@ $adminItens = [
 
 			<?php if ($adminAtual !== null): ?>
 				<div class="admin-bar__user">
-					<span class="admin-bar__name"><?= $escape((string) $adminAtual['name']) ?></span>
+					<span class="admin-bar__name"><?= $escape((string) $adminAtual['name']) ?><?= $papel !== AdminRole::ADMIN ? ' · ' . $escape(AdminRole::label($papel)) : '' ?></span>
 
 					<form action="/admin/logout" method="post">
 						<?= Csrf::field() ?>

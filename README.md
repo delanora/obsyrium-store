@@ -368,11 +368,12 @@ Regras mínimas:
 - Não executar alterações manuais em produção sem registrar a migration correspondente.
 - O diretório `database/migrations/` guarda um arquivo por mudança de schema, nomeado `AAAA_MM_DD_NNNNNN_descricao.php`. Cada arquivo devolve um `callable(PDO)` que executa o DDL.
 - `php database/migrate.php` aplica as pendentes e registra o nome na tabela `migrations`; `php database/migrate.php --status` mostra o estado de cada arquivo. Atalhos: `composer db:migrate` e `composer db:seed`.
-- `php database/seed.php` popula dados de demonstração (2 categorias, 8 estampas, 5 tamanhos por peça, estoque e imagem). Ele limpa as tabelas da vitrine antes de inserir e só roda com `APP_ENV=local` ou `development` — sem `APP_ENV` declarado, para.
+- `php database/seed.php` popula dados de demonstração (2 categorias, 8 estampas, 5 tamanhos por peça, estoque e imagem). Ele limpa as tabelas da vitrine antes de inserir e só roda com `APP_ENV=local` ou `development` — sem `APP_ENV` declarado, para. Não usa DDL: apaga e insere com o usuário da aplicação. `--database=NOME` aponta para outro banco (os testes usam `obsyrium_store_test`), com a mesma trava do restore: o nome precisa terminar em `_test`/`_restore`, salvo `--force`. Se houver pedidos apontando para o catálogo, o seed para com mensagem clara em vez de estourar uma chave estrangeira.
 - `php database/backup.php` (ou `composer db:backup`) gera `storage/backups/<banco>_<data>.sql.gz` com `mysqldump`, usando o usuário de backup e entregando a senha por um arquivo temporário de permissão 600 (ela não passa pela linha de comando) e mantendo os 7 arquivos mais novos (`--keep=N` muda o limite, `--output=DIR` muda o destino). Se `BACKUP_REMOTE_COMMAND` estiver definida, roda o comando com `{file}` trocado pelo caminho do arquivo e sai com código 1 quando o envio falha — o backup local permanece.
 - `php database/restore.php ARQUIVO.sql[.gz] [--database=NOME] [--force]` restaura um backup com o usuário de migrations e recusa o banco da loja — ou um nome que não termine em `_test`/`_restore` — sem `--force`, porque restaurar apaga as tabelas existentes. Ao final confere que o banco abre e conta as tabelas.
 - **Rotina na VM**: o cron do `root` roda `php database/backup.php --keep=14` todos os dias às 3h15 e registra a saída em `storage/logs/backup.log`. Antes de uma migration, gere um backup à mão (`php database/backup.php`) e ensaie o restore num banco de ensaio.
-- Tabelas atuais: `categories`, `products`, `product_variants`, `stock`, `stock_movements`, `product_images`, `users`, `addresses`, `carts`, `cart_items`, `login_attempts` e `migrations`.
+- Tabelas atuais: `categories`, `products`, `product_variants`, `stock`, `stock_movements`, `product_images`, `users`, `addresses`, `carts`, `cart_items`, `login_attempts`, `admins`, `admin_audit_logs` e `migrations`.
+- `admins.role` guarda o papel (`admin` ou `operador`); contas anteriores à migration `000035` ficaram como `admin`. `admin_audit_logs` é só de acréscimo: autor (id e e-mail copiado), ação, alvo, descrição, IP e horário.
 - `carts` guarda um carrinho aberto por cliente (chave única em `user_id`) e `cart_items` um item por variação, com a quantidade. O preço não é copiado para o carrinho: o total é sempre lido de `products.price_cents`, e é o pedido que guarda o preço praticado no fechamento.
 - `login_attempts` guarda só as falhas de login: o e-mail entra como índice cego (HMAC) e o IP em texto puro, porque é a chave do bloqueio por origem. Registros com mais de 24 horas são apagados a cada nova falha.
 - `registration_attempts` guarda só o IP e o momento dos cadastros que passaram da validação dos campos — nenhum dado do formulário —, para o limite de dez por hora. Linhas com mais de 24 horas são apagadas a cada novo cadastro.
@@ -987,7 +988,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
   GRANT ALL ON obsyrium_store_test.* TO 'obsyrium'@'localhost';
   ```
 
-- **Cobertura atual (255 testes, 2.368 asserções)**:
+- **Cobertura atual (269 testes, 2.679 asserções)**:
   - **Pedidos**: fechamento com baixa de estoque e movimento de venda, carrinho esvaziado e totais gravados; recusa por saldo insuficiente e por produto fora de linha; cancelamento pelo cliente e pela loja devolvendo estoque e registrando histórico; pedido pago que o cliente não pode cancelar; transição de situação inválida recusada; **checkout concorrente da última peça** em dois processos separados, repetido três vezes, com só um pedido fechando, estoque zerado, uma única venda no histórico e o carrinho do perdedor intacto (`tests/Support/checkout-worker.php`).
   - **Carrinho**: limite de 5 por item somando o que já está no carrinho, recusa acima do disponível já descontando `reserved`, item esgotado, produto fora de linha, atualização/remoção, persistência do carrinho do cliente no banco e fusão do carrinho de visitante no login — sem duplicar linha e respeitando limite e estoque.
   - **Conta**: perfil com telefone normalizado e telefone apagado, recusa de nome/telefone inválidos, troca de e-mail com senha atual e unicidade, troca de senha com senha atual e recusa de repetir a antiga, primeiro endereço principal, posse do endereço em edição/remoção, troca do principal e promoção de outro ao remover o principal. Pela HTTP, `/conta`, `/conta/compras` e `/conta/enderecos` sem sessão caem em `/login`; exclusão e exportação sem CSRF ou com token errado respondem 403 sem alterar conta, endereço ou carrinho; exportação com CSRF entrega o JSON sem o hash da senha.
@@ -1024,6 +1025,35 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **CRUD de categorias (HTTP)**: raiz e subcategoria com slug automático e posição; nome curto, slug repetido, subcategoria sem mãe e neta recusados; edição renomeando (muda o slug), escondendo da loja e recusando categoria dentro dela mesma ou que tem filhas; subir/descer entre irmãs; exclusão só de categoria vazia, com bloqueio por subcategoria e por produto; sessão e CSRF exigidos.
 - **Backup e restauro**: dump do banco de teste, banco esvaziado e restore devolvendo cliente, endereço, produto, preço e estoque; retenção deixando só o número configurado de arquivos; restore recusando o banco da loja sem `--force`; cópia para fora do servidor feita e falha de envio interrompendo o comando sem apagar o arquivo local.
 - **Ambiente de produção**: `bin/check-env.php` aprovando um `.env` completo e recusando debug ligado, URL sem HTTPS e usuário de migrations igual ao da aplicação.
+- **Seeder sem DDL**: seed rodando com o usuário da aplicação no banco de teste (duas vezes seguidas, sem `TRUNCATE`), preenchendo 2 categorias, 8 produtos, 40 variações e 40 linhas de estoque, e recusando um banco que não termina em `_test`/`_restore`.
+- **Papéis do painel**: operador abrindo dashboard, pedidos, estoque, clientes e mensagens, e recebendo 403 em catálogo, conteúdo, frete, equipe e auditoria; escrita no catálogo barrada mesmo com token CSRF válido; ajuste de estoque liberado; menu escondendo o que o papel não abre e mostrando o papel na barra; toda ação pública do `AdminController` com permissão declarada (teste por reflexão).
+- **Clientes no painel**: lista com busca, pedidos e total gasto; ficha com CPF e telefone mascarados (`***.***.***-25`, `(11) *****-8888`) sem o documento cru na página, endereço decifrado e pedidos; desativar mantendo a conta e reativar; cada mudança deixando linha na auditoria.
+- **Equipe e auditoria**: criação de acesso com papel e senha em hash, validação de nome, e-mail e senha, e-mail repetido recusado; troca de papel de outra pessoa registrada; ninguém desativa ou rebaixa a própria conta; auditoria listando e filtrando as ações com autor e IP.
 - **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`) e dos binários `mysqldump` e `mysql` para o teste de backup.
 - **Antes do push**: o hook versionado `.githooks/pre-push` roda `php -l` em todo PHP versionado e depois `composer test` contra `obsyrium_store_test`; qualquer falha aborta o push. Ative uma vez por clone com `git config core.hooksPath .githooks` (já ativo no servidor). O hook exige `vendor/bin/phpunit` instalado (`composer install`, sem `--no-dev`). Em produção operada como root, ele define `COMPOSER_ALLOW_SUPERUSER=1` só para o Composer. Para testar sem enviar nada: `git hook run pre-push`.
 - **Limite**: não há CI; a verificação automática acontece no push local e depende do hook estar ativado no clone.
+
+## 42. Papéis, clientes e auditoria
+
+### 42.1 Papéis
+
+| Papel | Abre | Não abre |
+|---|---|---|
+| `admin` (Administrador) | tudo, incluindo equipe e auditoria | — |
+| `operador` (Operador) | dashboard, pedidos, estoque, clientes (leitura) e mensagens | catálogo, categorias, conteúdo, frete, equipe e auditoria |
+
+O papel fica em `admins.role`. Contas criadas antes da migration `000035` continuam como `admin`.
+
+A permissão é por capacidade, não por rota: `App\Support\AdminRole` guarda o mapa ação → capacidade, e `AdminController::admin()` confere o papel da conta antes de qualquer leitura. Ação pública sem permissão declarada é negada — o teste `AdminPermissionTest` percorre o controller por reflexão e falha se aparecer uma ação sem mapa. O menu lateral usa as mesmas capacidades, então o link escondido é conveniência; a proteção está no controller.
+
+### 42.2 Clientes
+
+`/admin/clientes` lista por nome ou e-mail com quantidade de pedidos e total comprado (pedido cancelado não conta). `/admin/clientes/{id}` mostra a ficha: contato com **CPF e telefone mascarados**, endereços decifrados e os últimos 20 pedidos.
+
+Desativar a conta grava `users.is_active = 0` sem apagar nada: o `AuthenticationMiddleware` encerra a sessão do cliente na requisição seguinte e os pedidos continuam presos à conta (`ON DELETE RESTRICT`). Conta excluída pelo próprio cliente aparece como “Conta excluída” e não pode ser reativada por aqui.
+
+### 42.3 Auditoria
+
+`/admin/auditoria` mostra as ações gravadas em `admin_audit_logs`, com filtro por tipo. Cada linha guarda o autor (id e e-mail copiado), a ação, o alvo, a descrição, o IP e o horário. A tabela é só de acréscimo — nenhum fluxo do painel edita ou apaga um registro.
+
+O que entra hoje: mudança de situação e rastreio de pedido, ajuste de estoque, edição de produto, exclusão de categoria, ativação/desativação de cliente e as três ações de equipe (criação, papel e acesso). O registro só acontece depois de a mudança dar certo: tentativa recusada não gera linha.

@@ -197,6 +197,117 @@ final class UserRepository
     }
 
     /**
+     * Lista de clientes do painel, com a quantidade de pedidos e o total gasto.
+     * O total ignora pedido cancelado, que não é venda.
+     *
+     * @return array{itens: list<array<string, mixed>>, total: int, pagina: int, paginas: int, inicio: int, fim: int, busca: string}
+     */
+    public function adminList(string $busca, int $pagina, int $porPagina = 20): array
+    {
+        $busca = trim($busca);
+        $pagina = max(1, $pagina);
+        $condicao = $busca !== '' ? 'WHERE (u.name LIKE :like OR u.email LIKE :like)' : '';
+        $parametros = $busca !== '' ? [':like' => '%' . $busca . '%'] : [];
+
+        $contagem = $this->pdo->prepare('SELECT COUNT(*) FROM users u ' . $condicao);
+        $contagem->execute($parametros);
+        $total = (int) $contagem->fetchColumn();
+        $paginas = max(1, (int) ceil($total / $porPagina));
+        $pagina = min($pagina, $paginas);
+
+        $consulta = $this->pdo->prepare(
+            'SELECT u.id, u.name, u.email, u.is_active, u.deleted_at, u.created_at,
+                    (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS orders_count,
+                    (SELECT COALESCE(SUM(o.total_cents), 0) FROM orders o
+                      WHERE o.user_id = u.id AND o.status <> \'cancelado\') AS total_cents
+               FROM users u
+               ' . $condicao . '
+              ORDER BY u.created_at DESC, u.id DESC
+              LIMIT :limite OFFSET :deslocamento'
+        );
+
+        foreach ($parametros as $chave => $valor) {
+            $consulta->bindValue($chave, $valor);
+        }
+
+        $consulta->bindValue(':limite', $porPagina, PDO::PARAM_INT);
+        $consulta->bindValue(':deslocamento', ($pagina - 1) * $porPagina, PDO::PARAM_INT);
+        $consulta->execute();
+
+        $itens = array_map(
+            static fn (array $linha): array => [
+                'id' => (int) $linha['id'],
+                'name' => (string) $linha['name'],
+                'email' => (string) $linha['email'],
+                'is_active' => (int) $linha['is_active'] === 1,
+                'deleted_at' => $linha['deleted_at'],
+                'created_at' => (string) $linha['created_at'],
+                'orders_count' => (int) $linha['orders_count'],
+                'total_cents' => (int) $linha['total_cents'],
+            ],
+            $consulta->fetchAll()
+        );
+
+        return [
+            'itens' => $itens,
+            'total' => $total,
+            'pagina' => $pagina,
+            'paginas' => $paginas,
+            'inicio' => $total === 0 ? 0 : ($pagina - 1) * $porPagina + 1,
+            'fim' => min($pagina * $porPagina, $total),
+            'busca' => $busca,
+        ];
+    }
+
+    /**
+     * Linha do painel para um cliente, com os mesmos números da lista.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function adminFind(int $id): ?array
+    {
+        $consulta = $this->pdo->prepare(
+            'SELECT u.id, u.name, u.email, u.is_active, u.deleted_at, u.created_at, u.last_login_at,
+                    (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS orders_count,
+                    (SELECT COALESCE(SUM(o.total_cents), 0) FROM orders o
+                      WHERE o.user_id = u.id AND o.status <> \'cancelado\') AS total_cents
+               FROM users u
+              WHERE u.id = :id
+              LIMIT 1'
+        );
+
+        $consulta->bindValue(':id', $id, PDO::PARAM_INT);
+        $consulta->execute();
+
+        $linha = $consulta->fetch();
+
+        return $linha === false ? null : [
+            'id' => (int) $linha['id'],
+            'name' => (string) $linha['name'],
+            'email' => (string) $linha['email'],
+            'is_active' => (int) $linha['is_active'] === 1,
+            'deleted_at' => $linha['deleted_at'],
+            'created_at' => (string) $linha['created_at'],
+            'last_login_at' => $linha['last_login_at'],
+            'orders_count' => (int) $linha['orders_count'],
+            'total_cents' => (int) $linha['total_cents'],
+        ];
+    }
+
+    /**
+     * Desativar não apaga: o pedido continua preso à conta. O middleware
+     * derruba a sessão do cliente na próxima requisição.
+     */
+    public function setActive(int $id, bool $active): void
+    {
+        $consulta = $this->pdo->prepare('UPDATE users SET is_active = :active WHERE id = :id');
+
+        $consulta->bindValue(':active', $active ? 1 : 0, PDO::PARAM_INT);
+        $consulta->bindValue(':id', $id, PDO::PARAM_INT);
+        $consulta->execute();
+    }
+
+    /**
      * A condição é sempre literal deste arquivo — nunca vem da requisição.
      *
      * @return array<string, mixed>|null
