@@ -16,7 +16,9 @@ declare(strict_types=1);
  *
  * O seed não usa DDL: apaga e insere com o usuário da aplicação. `--database`
  * aponta para outro banco (usado pelos testes), com a mesma trava do restore —
- * o nome precisa terminar em `_test`/`_restore`, salvo `--force`.
+ * o nome precisa terminar em `_test`/`_restore`, salvo `--force`. Um banco de
+ * ensaio escolhido assim dispensa o APP_ENV=local, porque a base da loja fica
+ * fora do alcance; num .env de produção isso não libera nada da loja.
  */
 
 use App\Database\Connection;
@@ -26,18 +28,6 @@ use Config\Env;
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 Env::load(dirname(__DIR__) . '/.env');
-
-$ambiente = Env::get('APP_ENV');
-
-if ($ambiente === null || $ambiente === '') {
-    fwrite(STDERR, 'Seeder bloqueado: APP_ENV não definido. Declare APP_ENV=local no .env.' . PHP_EOL);
-    exit(1);
-}
-
-if (!in_array($ambiente, ['local', 'development'], true)) {
-    fwrite(STDERR, 'Seeder bloqueado: APP_ENV=' . $ambiente . ' (esperado local ou development).' . PHP_EOL);
-    exit(1);
-}
 
 $categorias = [
     ['Camisetas', 'camisetas', 1],
@@ -65,6 +55,11 @@ $banco = is_string($opcoes['database'] ?? null) && $opcoes['database'] !== ''
     : $bancoPadrao;
 $forcar = isset($opcoes['force']);
 
+// Banco de ensaio escolhido na mão: o guarda de APP_ENV não se aplica a ele,
+// porque a base da loja continua fora de alcance. É o que a suíte usa.
+$ensaio = $banco !== $bancoPadrao
+    && (str_ends_with($banco, '_test') || str_ends_with($banco, '_restore'));
+
 if (preg_match('/^[A-Za-z0-9_]+$/', $banco) !== 1) {
     fwrite(STDERR, 'Nome de banco inválido: ' . $banco . PHP_EOL);
     exit(1);
@@ -81,6 +76,20 @@ if (
         $banco
     ));
     exit(1);
+}
+
+$ambiente = Env::get('APP_ENV');
+
+if (!$ensaio) {
+    if ($ambiente === null || $ambiente === '') {
+        fwrite(STDERR, 'Seeder bloqueado: APP_ENV não definido. Declare APP_ENV=local no .env.' . PHP_EOL);
+        exit(1);
+    }
+
+    if (!in_array($ambiente, ['local', 'development'], true)) {
+        fwrite(STDERR, 'Seeder bloqueado: APP_ENV=' . $ambiente . ' (esperado local ou development).' . PHP_EOL);
+        exit(1);
+    }
 }
 
 $pdo = $banco === $bancoPadrao
