@@ -95,6 +95,75 @@ final class AccountHttpTest extends TestCase
         $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM cart_items')->fetchColumn());
     }
 
+    /**
+     * Cadastrar endereço com peças no carrinho devolve o cliente ao checkout,
+     * que é onde a compra foi interrompida.
+     */
+    public function testNewAddressWithItemsInTheCartGoesStraightToCheckout(): void
+    {
+        $usuario = (int) $this->pdo->query('SELECT id FROM users LIMIT 1')->fetchColumn();
+        $variantId = Fixtures::product($this->pdo, 5)['variant_id'];
+        Fixtures::cartItem($this->pdo, $usuario, $variantId, 1);
+
+        $cookie = $this->entrarNoPainel();
+
+        $enderecos = $this->requisicao('GET', '/conta/enderecos', [], $cookie);
+        $this->assertSame(200, $enderecos['status']);
+
+        $resposta = $this->requisicao('POST', '/conta/enderecos/salvar', $this->endereco() + [
+            '_token' => $this->extrairToken($enderecos['body']),
+        ], $cookie);
+
+        $this->assertSame(303, $resposta['status'], $resposta['body']);
+        $this->assertSame('/checkout', $resposta['location']);
+
+        $checkout = $this->requisicao('GET', '/checkout', [], $resposta['cookie']);
+
+        $this->assertSame(200, $checkout['status']);
+        $this->assertStringContainsString('Camiseta Teste 1', $checkout['body']);
+        $this->assertStringContainsString('Endereço cadastrado.', $checkout['body']);
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM addresses')->fetchColumn());
+    }
+
+    public function testNewAddressWithEmptyCartStaysOnTheAddressPage(): void
+    {
+        $cookie = $this->entrarNoPainel();
+
+        $enderecos = $this->requisicao('GET', '/conta/enderecos', [], $cookie);
+
+        $resposta = $this->requisicao('POST', '/conta/enderecos/salvar', $this->endereco() + [
+            '_token' => $this->extrairToken($enderecos['body']),
+        ], $cookie);
+
+        $this->assertSame(303, $resposta['status'], $resposta['body']);
+        $this->assertSame('/conta/enderecos', $resposta['location']);
+    }
+
+    /**
+     * Editar um endereço não é começar a comprar: a lista continua no lugar.
+     */
+    public function testEditingAnAddressWithItemsInTheCartStaysOnTheAddressPage(): void
+    {
+        $usuario = (int) $this->pdo->query('SELECT id FROM users LIMIT 1')->fetchColumn();
+        $enderecoId = Fixtures::address($this->pdo, $usuario);
+        $variantId = Fixtures::product($this->pdo, 5)['variant_id'];
+        Fixtures::cartItem($this->pdo, $usuario, $variantId, 1);
+
+        $cookie = $this->entrarNoPainel();
+
+        $enderecos = $this->requisicao('GET', '/conta/enderecos', [], $cookie);
+
+        $resposta = $this->requisicao('POST', '/conta/enderecos/salvar', $this->endereco([
+            'address_id' => (string) $enderecoId,
+        ]) + [
+            '_token' => $this->extrairToken($enderecos['body']),
+        ], $cookie);
+
+        $this->assertSame(303, $resposta['status'], $resposta['body']);
+        $this->assertSame('/conta/enderecos', $resposta['location']);
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM addresses')->fetchColumn());
+    }
+
     public function testExportWithoutCsrfReturns403AndNoDownload(): void
     {
         $cookie = $this->entrarNoPainel();
@@ -133,6 +202,26 @@ final class AccountHttpTest extends TestCase
         $this->assertSame('cliente@obsyrium.test', $dados['account']['email']);
         $this->assertArrayNotHasKey('password', $dados['account']);
         $this->assertStringNotContainsString('"password"', $resposta['body']);
+    }
+
+    /**
+     * @param array<string, string> $extra
+     *
+     * @return array<string, string>
+     */
+    private function endereco(array $extra = []): array
+    {
+        return $extra + [
+            'label' => 'Trabalho',
+            'recipient' => 'Cliente Teste',
+            'postal_code' => '01001-000',
+            'street' => 'Rua Nova',
+            'number' => '200',
+            'complement' => 'Sala 3',
+            'district' => 'Centro',
+            'city' => 'São Paulo',
+            'state' => 'SP',
+        ];
     }
 
     private function entrarNoPainel(): string

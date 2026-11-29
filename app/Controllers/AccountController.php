@@ -10,6 +10,7 @@ use App\Repositories\CartRepository;
 use App\Repositories\LoginAttemptRepository;
 use App\Repositories\UserRepository;
 use App\Services\AccountService;
+use App\Services\CartService;
 use App\Services\LoginThrottle;
 use App\Services\MailService;
 use App\Services\OrderService;
@@ -201,6 +202,14 @@ final class AccountController
 
         if ($erros === []) {
             Session::flash('success', $id > 0 ? 'Endereço atualizado.' : 'Endereço cadastrado.');
+
+            // Quem está com peças no carrinho e acabou de cadastrar um endereço
+            // novo estava comprando: volta ao checkout com o carrinho intacto,
+            // em vez de parar na lista de endereços.
+            if ($id === 0 && CartService::forCurrentUser(Connection::get())->itemsForDisplay() !== []) {
+                $this->redirect('/checkout');
+            }
+
             $this->redirect('/conta/enderecos');
         }
 
