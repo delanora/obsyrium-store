@@ -169,6 +169,7 @@ final class GoogleAuthHttpTest extends HttpTestCase
 
         $this->assertStringContainsString('Login social em breve. Por enquanto, use seu e-mail.', $login['body']);
         $this->assertStringNotContainsString('href="/login/google"', $login['body']);
+        $this->assertStringNotContainsString('Apple', $login['body']);
 
         $rota = $this->request('GET', '/login/google', [], [], $login['cookie']);
 
@@ -190,10 +191,12 @@ final class GoogleAuthHttpTest extends HttpTestCase
         $login = $this->page('/login');
 
         $this->assertStringContainsString('href="/login/google"', $login['body']);
-        $this->assertStringContainsString(
-            'A Apple ainda não está disponível. Entre com o Google ou com seu e-mail.',
-            $login['body']
+        $this->assertSame(
+            1,
+            substr_count($login['body'], 'auth__social-button'),
+            'O Google é o único provedor social: o botão da Apple saiu.'
         );
+        $this->assertStringNotContainsString('Apple', $login['body']);
 
         $inicio = $this->request('GET', '/login/google', [], [], $login['cookie']);
 

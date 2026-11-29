@@ -3,18 +3,17 @@
 declare(strict_types=1);
 
 /*
- * Entrada com provedores externos.
+ * Entrada com o Google.
  *
- * O Google vira link de verdade quando a loja tem `GOOGLE_CLIENT_ID` e
+ * O botão vira link de verdade quando a loja tem `GOOGLE_CLIENT_ID` e
  * `GOOGLE_CLIENT_SECRET`; sem eles, continua desabilitado com o aviso "em
- * breve", para não prometer um fluxo que não existe. A Apple segue apenas
- * visual: não há integração.
+ * breve", para não prometer um fluxo que não existe. O Google é o único
+ * provedor social: o botão da Apple saiu do desenho por não ter integração.
  *
  * `$socialSuffix` opcional evita ids repetidos quando o bloco aparece duas
- * vezes na mesma página (porta do checkout). Em modo `$socialCompact` os
- * rótulos ficam curtos e o aviso vira selo no botão, para caber no card
- * estreito. `$socialCheckout` leva o visitante de volta ao checkout depois do
- * login.
+ * vezes na mesma página (porta do checkout). Em modo `$socialCompact` o rótulo
+ * fica curto e o aviso vira selo no botão, para caber no card estreito.
+ * `$socialCheckout` leva o visitante de volta ao checkout depois do login.
  */
 
 $socialSuffix = $socialSuffix ?? '';
@@ -23,7 +22,6 @@ $socialCheckout = $socialCheckout ?? false;
 $googleLoginEnabled = $googleLoginEnabled ?? false;
 $socialNoteId = 'auth-social-note' . $socialSuffix;
 $socialGoogle = $socialCompact ? 'Google' : 'Continuar com Google';
-$socialApple = $socialCompact ? 'Apple' : 'Continuar com Apple';
 $googleHref = '/login/google' . ($socialCheckout ? '?compra=1' : '');
 ?><div class="auth__social">
 	<?php if ($googleLoginEnabled): ?>
@@ -50,24 +48,10 @@ $googleHref = '/login/google' . ($socialCheckout ? '?compra=1' : '');
 			<?php endif; ?>
 		</button>
 	<?php endif; ?>
-
-	<button class="auth__social-button" type="button" disabled<?= $socialCompact || $googleLoginEnabled ? '' : ' aria-describedby="' . $socialNoteId . '"' ?>>
-		<svg class="auth__social-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-			<path d="M16.36 1.43c0 1.14-.42 2.2-1.26 3.03-.9.9-2 .99-2.44.99-.06-1.2.42-2.4 1.2-3.2.86-.9 2.14-1.03 2.5-.82zM20.6 17.2c-.5 1.15-.74 1.66-1.38 2.68-.9 1.42-2.16 3.19-3.72 3.2-1.39.02-1.75-.9-3.63-.9-1.88 0-2.27.88-3.66.92-1.5.05-2.65-1.55-3.55-2.97-2.43-3.85-2.68-8.37-1.18-10.77 1.06-1.7 2.73-2.7 4.3-2.7 1.6 0 2.6.9 3.92.9 1.28 0 2.06-.9 3.9-.9 1.4 0 2.88.76 3.94 2.08-3.46 1.9-2.9 6.84.06 8.46z"/>
-		</svg>
-		<span><?= $socialApple ?></span>
-		<?php if ($socialCompact || $googleLoginEnabled): ?>
-			<span class="auth__social-badge">Em breve</span>
-		<?php endif; ?>
-	</button>
 </div>
 
-<?php if (!$socialCompact): ?>
-	<p class="auth__social-note" id="<?= $socialNoteId ?>">
-		<?= $googleLoginEnabled
-			? 'A Apple ainda não está disponível. Entre com o Google ou com seu e-mail.'
-			: 'Login social em breve. Por enquanto, use seu e-mail.' ?>
-	</p>
+<?php if (!$socialCompact && !$googleLoginEnabled): ?>
+	<p class="auth__social-note" id="<?= $socialNoteId ?>">Login social em breve. Por enquanto, use seu e-mail.</p>
 <?php endif; ?>
 
 <p class="auth__divider"><span>ou</span></p>
