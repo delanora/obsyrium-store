@@ -131,6 +131,45 @@ final class CheckoutCouponHttpTest extends HttpTestCase
         $this->assertStringNotContainsString('checkout-discount-value', $seguinte['body']);
     }
 
+    public function testExpiredCouponIsShownInTheSummaryWhenTheWelcomeFlashIsInFront(): void
+    {
+        $this->scenario();
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $this->request('POST', '/checkout/cupom', [
+            'code' => 'TESTE10',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        // Abre o checkout uma vez para o aviso de "cupom aplicado" sair da
+        // frente; o código continua guardado na sessão.
+        $checkout = $this->page('/checkout', $cookie);
+
+        $this->pdo->exec("UPDATE coupons SET ends_at = '2020-01-01 00:00:00' WHERE code = 'TESTE10'");
+
+        // O cliente entra de novo na mesma sessão: o aviso de boas-vindas vai
+        // ocupar o único slot de flash quando o checkout abrir.
+        $novoLogin = $this->request('POST', '/login?compra=1', [
+            'email' => 'cliente@obsyrium.test',
+            'password' => Fixtures::PASSWORD,
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $this->assertSame(303, $novoLogin['status'], $novoLogin['body']);
+        $this->assertSame('/checkout', $novoLogin['location']);
+
+        $pagina = $this->page('/checkout', $novoLogin['cookie']);
+
+        $this->assertSame('Bem-vindo de volta.', $this->flash($pagina['body']));
+        $this->assertStringContainsString(
+            'O cupom TESTE10 saiu do pedido. Este cupom expirou.',
+            $pagina['body']
+        );
+        $this->assertStringNotContainsString('checkout-discount-value', $pagina['body']);
+    }
+
     public function testCouponCanBeRemoved(): void
     {
         $this->scenario();

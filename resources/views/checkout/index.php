@@ -199,6 +199,10 @@ $freteCentavos = $freteAtual['price_cents'] ?? 0;
 					</form>
 				<?php endif; ?>
 
+				<?php if ($checkoutCupomAviso !== ''): ?>
+					<p class="checkout__coupon-note"><?= $escape($checkoutCupomAviso) ?></p>
+				<?php endif; ?>
+
 				<dl class="checkout-summary">
 					<div class="checkout-summary__row">
 						<dt>Peças</dt>

@@ -237,6 +237,7 @@ final class CheckoutController
         }
 
         $cupomAplicado = null;
+        $cupomAviso = '';
         $descontoCentavos = 0;
         $codigoCupom = (string) (Session::get(self::COUPON_KEY) ?? '');
 
@@ -249,8 +250,14 @@ final class CheckoutController
 
                 // O flash é um slot só: se já existe um aviso esperando esta
                 // página (o de boas-vindas depois do login/cadastro, por
-                // exemplo), o cupom vencido sai calado em vez de apagá-lo.
-                if (!Session::hasFlash()) {
+                // exemplo), ele fica e a queda do cupom aparece no resumo.
+                if (Session::hasFlash()) {
+                    $cupomAviso = sprintf(
+                        'O cupom %s saiu do pedido. %s',
+                        $codigoCupom,
+                        $avaliacao['error']
+                    );
+                } else {
                     Session::flash('error', $avaliacao['error']);
                 }
             } else {
@@ -295,6 +302,7 @@ final class CheckoutController
         $checkoutTotal = Price::format($totalCentavos);
         $checkoutSubtotalCents = $totalCentavos;
         $checkoutCupom = $cupomAplicado;
+        $checkoutCupomAviso = $cupomAviso;
         $checkoutDesconto = $descontoCentavos;
         $content = $basePath . '/resources/views/checkout/index.php';
 
