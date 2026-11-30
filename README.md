@@ -417,6 +417,7 @@ A suíte cobre autenticação, autorização, cálculo de valores, estoque, pedi
 - Utilizar usuário de sistema dedicado para a aplicação.
 - Conceder permissões mínimas necessárias — o banco segue a mesma ideia, com um usuário por papel (§5.2).
 - Manter `APP_DEBUG` desligado em produção: com ele desligado, o trace do log não carrega argumentos de função (`zend.exception_ignore_args`). Com `APP_ENV=production`, um `APP_DEBUG=true` esquecido é ignorado pelo front controller.
+- As fotos enviadas pelo painel ficam em `public/uploads/` e **não estão no Git** (o `.gitignore` da pasta ignora tudo). O banco guarda só o caminho: se o arquivo sumir, a linha continua e a loja responde 404 na imagem, sem nenhum erro no PHP. Nunca rode `git clean -fdx`, `rsync --delete` nem apague `public/uploads` durante uma atualização. O diretório precisa pertencer ao usuário do Apache (`www-data`, permissão `775`), senão o envio de foto falha em silêncio no painel.
 - Manter `AllowOverride` restrito ao `public/`: o `.htaccess` de roteamento só é necessário ali; nas demais pastas, `AllowOverride None` evita que um arquivo enviado passe a valer como configuração.
 - Não executar migrations destrutivas sem backup e plano de reversão.
 
