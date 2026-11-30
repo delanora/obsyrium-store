@@ -25,7 +25,7 @@ O que falta está no roadmap de desenvolvimento, mantido fora do repositório: p
 | Controle de versão | Git |
 | Dependências PHP | Composer, quando necessário |
 
-As versões efetivamente instaladas no ambiente de desenvolvimento atual estão registradas na seção [2.1](#21-versões-instaladas-no-ambiente-de-desenvolvimento). As versões definitivas de produção devem ser registradas neste documento quando esse ambiente estiver definido.
+As versões efetivamente instaladas no ambiente de desenvolvimento atual estão registradas na seção [2.1](#21-versões-instaladas-no-ambiente-de-desenvolvimento). A produção usa a mesma pilha, com o `.env` de produção; o que muda entre os dois está na seção [2.2](#22-pilha-de-produção-e-diferenças-do-ambiente-de-desenvolvimento).
 
 ### 2.1 Versões instaladas no ambiente de desenvolvimento
 
@@ -43,6 +43,23 @@ Ambiente verificado em 15/11/2026 e revisto em 28/11/2026 na VM de desenvolvimen
 Extensões PHP disponíveis e usadas pela aplicação: `pdo_mysql`, `mysqli`, `mbstring`, `intl`, `fileinfo`, `json` e `openssl`. Driver PDO ativo: `mysql`.
 
 O `intl` e as bibliotecas `php-symfony-*` foram instalados como dependências do pacote Debian `composer`, não como requisito direto da aplicação.
+
+### 2.2 Pilha de produção e diferenças do ambiente de desenvolvimento
+
+A produção roda a mesma pilha da seção 2.1 — Debian 12, Apache 2.4 com PHP como módulo (`mod_php` 8.2), MariaDB 10.11 e o código em `/var/www/html/obsyrium-store` —, sem Nginx e sem PHP-FPM. Não há duas pilhas para manter: o que separa os ambientes é o `.env`.
+
+| Ponto | Desenvolvimento | Produção |
+|---|---|---|
+| `.env` | cópia de `.env.example`: `APP_ENV=local`, `APP_DEBUG=true`, `APP_URL=http://localhost` | cópia de `.env.production.example` com `APP_ENV=production`, `APP_DEBUG=false` e `APP_URL` em HTTPS; `php bin/check-env.php` precisa terminar com “Ambiente pronto para produção” |
+| Erros | com `APP_DEBUG` ligado, o log leva o trace completo | `APP_ENV=production` ignora um `APP_DEBUG` esquecido: o trace fica sem argumentos e o cliente recebe só a página 500 |
+| Banco | um usuário só; `DB_MIGRATION_*` e `DB_BACKUP_*` podem ficar vazios | três usuários por papel, e o `check-env` recusa migrador vazio ou igual ao da aplicação (seção 5.2) |
+| Sessão | cookie `obsyrium_session` sob HTTP | cookie `__Host-obsyrium_session` com `Secure`, porque o site só serve HTTPS |
+| E-mail | SMTP de teste local nas suítes; no dia a dia, o SMTP do `.env` | SMTP do Gmail com senha de app, remetente `@obsyrium` ainda pendente do domínio próprio |
+| Testes | `composer test` no banco `obsyrium_store_test` | as suítes não tocam o banco da loja: o nome do banco de teste tem de terminar em `_test` |
+| Servidor | o mesmo Apache da VM, para o dia a dia | o virtual host da seção 5.1, com `AllowOverride` restrito ao `public/` |
+
+Fora dessas diferenças o código é o mesmo: nenhuma condição de ambiente escolhe rota, template ou regra de negócio — só o que está no `.env` muda o comportamento.
+
 
 ## 3. Requisitos
 
