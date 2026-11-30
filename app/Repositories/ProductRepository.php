@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Support\Size;
 use PDO;
 
 /*
@@ -205,7 +206,7 @@ final class ProductRepository
                   FROM product_variants v
                   LEFT JOIN stock s ON s.variant_id = v.id
                  WHERE v.product_id = :product_id
-                 ORDER BY FIELD(v.size, 'PP', 'P', 'M', 'G', 'GG', 'XG'), v.size";
+                 ORDER BY " . Size::orderSql('v.size') . ", v.size";
 
         $consulta = $this->pdo->prepare($sql);
         $consulta->bindValue(':product_id', $productId, PDO::PARAM_INT);

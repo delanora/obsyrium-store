@@ -18,8 +18,6 @@ use App\Support\Seo;
 
 final class ProductController
 {
-    private const PIX_DISCOUNT = 5;
-    private const INSTALLMENTS = 3;
     private const FALLBACK_IMAGE = '/assets/images/placeholder.svg';
     private const LOW_STOCK = 3;
 
@@ -115,8 +113,8 @@ final class ProductController
             'sizes' => $tamanhos,
             'price' => Price::format($preco),
             'oldPrice' => $precoAntigo !== null ? Price::format($precoAntigo) : null,
-            'pix' => Price::withDiscount($preco, self::PIX_DISCOUNT),
-            'installments' => Price::installment($preco, self::INSTALLMENTS),
+            'pix' => Price::pix($preco),
+            'installments' => Price::installments($preco),
             'discount' => $precoAntigo !== null ? Price::discountPercent($precoAntigo, $preco) : 0,
             'soldOut' => $estoqueTotal === 0,
             'stock' => $this->stock($estoqueTotal),

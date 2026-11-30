@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Support\Price;
+use App\Support\Size;
 use PDO;
 use Throwable;
 
@@ -26,11 +27,6 @@ final class ProductAdminService
     public const MAX_IMAGES = 8;
 
     public const MAX_ALT = 160;
-
-    /**
-     * Tamanhos que o cadastro oferece.
-     */
-    public const SIZES = ['PP', 'P', 'M', 'G', 'GG'];
 
     /**
      * Cores de fábrica, semeadas em `product_colors` pela migration. Depois disso
@@ -930,7 +926,7 @@ final class ProductAdminService
     {
         $escolhidos = array_map('strval', array_filter((array) ($dados['sizes'] ?? []), 'is_scalar'));
 
-        return array_values(array_intersect(self::SIZES, $escolhidos));
+        return array_values(array_intersect(Size::OFFERED, $escolhidos));
     }
 
     /**
@@ -984,7 +980,7 @@ final class ProductAdminService
                FROM product_variants v
                LEFT JOIN stock s ON s.variant_id = v.id
               WHERE v.product_id = :id
-              ORDER BY FIELD(v.size, 'PP', 'P', 'M', 'G', 'GG', 'XG', 'XGG'), v.size"
+              ORDER BY " . Size::orderSql('v.size') . ", v.size"
         );
         $consulta->bindValue(':id', $productId, PDO::PARAM_INT);
         $consulta->execute();

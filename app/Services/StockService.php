@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Repositories\StockMovementRepository;
 use App\Support\Price;
+use App\Support\Size;
 use PDO;
 use Throwable;
 
@@ -39,16 +40,19 @@ final class StockService
      * Colunas ordenáveis e a expressão SQL de cada uma. É a lista branca: o que
      * não está aqui vira a ordenação padrão, nunca SQL vindo da URL.
      */
-    public const SORTABLE = [
-        'produto' => 'p.name',
-        'tamanho' => "FIELD(v.size, 'PP', 'P', 'M', 'G', 'GG', 'XG', 'XGG')",
-        'sku' => 'v.sku',
-        'preco' => 'COALESCE(p.compare_price_cents, p.price_cents)',
-        'promocional' => 'p.price_cents',
-        'reservado' => 'COALESCE(s.reserved, 0)',
-        'saldo' => 'COALESCE(s.quantity, 0)',
-        'disponivel' => '(COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0))',
-    ];
+    public static function sortable(): array
+    {
+        return [
+            'produto' => 'p.name',
+            'tamanho' => Size::orderSql('v.size'),
+            'sku' => 'v.sku',
+            'preco' => 'COALESCE(p.compare_price_cents, p.price_cents)',
+            'promocional' => 'p.price_cents',
+            'reservado' => 'COALESCE(s.reserved, 0)',
+            'saldo' => 'COALESCE(s.quantity, 0)',
+            'disponivel' => '(COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0))',
+        ];
+    }
 
     /** Saldo disponível a partir do qual a peça já conta como estoque baixo. */
     public const LOW_STOCK = 2;
@@ -79,7 +83,7 @@ final class StockService
     public function page(string $aba = 'todos', string $ordem = 'produto', string $direcao = 'asc', int $pagina = 1): array
     {
         $aba = isset(self::TABS[$aba]) ? $aba : 'todos';
-        $ordem = isset(self::SORTABLE[$ordem]) ? $ordem : 'produto';
+        $ordem = array_key_exists($ordem, self::sortable()) ? $ordem : 'produto';
         $direcao = strtolower($direcao) === 'desc' ? 'desc' : 'asc';
         $pagina = max(1, $pagina);
 
@@ -96,7 +100,7 @@ final class StockService
         $pagina = min($pagina, $paginas);
         $offset = ($pagina - 1) * self::PER_PAGE;
 
-        $ordemSql = self::SORTABLE[$ordem] . ' ' . $direcao . ', p.name ASC, v.id ASC';
+        $ordemSql = self::sortable()[$ordem] . ' ' . $direcao . ', p.name ASC, v.id ASC';
 
         $consulta = $this->pdo->prepare(
             "SELECT p.id AS product_id,

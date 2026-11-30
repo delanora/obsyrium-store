@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Services\StockService;
 use App\Support\Csrf;
+use App\Support\Price;
 
 /*
  * Cadastro e edição de um modelo: a tela é a própria página do item na loja.
@@ -420,7 +421,7 @@ $raizMarcada = static function (int $raiz) use ($marcadas, $subs): bool {
 				</label>
 			</p>
 
-			<p class="admin-pdp__pix"><span data-pdp-pix>R$ 0,00</span> no pix <span class="admin-pdp__pix-off">(-5%)</span></p>
+			<p class="admin-pdp__pix"><span data-pdp-pix data-pix-discount="<?= Price::PIX_DISCOUNT_PERCENT ?>">R$ 0,00</span> no pix <span class="admin-pdp__pix-off">(<?= $escape(Price::pixLabel()) ?>)</span></p>
 
 			<?php if ($novo): ?>
 				<fieldset class="admin-pdp__sizes">

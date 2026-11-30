@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Services\ContactService;
 use App\Support\Csrf;
+use App\Support\Price;
 
 /*
  * Vitrine da página inicial. Recebe de HomeController a lista de cards já
@@ -49,7 +50,7 @@ $valoresIdeia = $ideiaValores ?? ['name' => '', 'email' => '', 'phone' => '', 'm
 				<p class="hero__eyebrow">Algodão premium</p>
 				<h2 class="hero__title">Gramatura alta, caimento oversized</h2>
 				<p class="hero__text">
-					Malha encorpada que não deforma na lavagem, em até 3x sem juros ou com desconto no Pix.
+					Malha encorpada que não deforma na lavagem, em até <?= $escape(Price::installmentLabel()) ?> sem juros ou com desconto no Pix.
 				</p>
 				<p class="hero__actions">
 					<a class="button" href="#lancamentos">Conhecer as estampas</a>

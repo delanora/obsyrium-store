@@ -37,6 +37,7 @@ use App\Support\Auth;
 use App\Support\Cep;
 use App\Support\Csrf;
 use App\Support\Session;
+use App\Support\Size;
 use Config\Env;
 use Throwable;
 
@@ -2009,7 +2010,7 @@ final class AdminController
 
         return [
             'aba' => isset(StockService::TABS[$aba]) ? $aba : 'todos',
-            'ordem' => isset(StockService::SORTABLE[$ordem]) ? $ordem : 'produto',
+            'ordem' => array_key_exists($ordem, StockService::sortable()) ? $ordem : 'produto',
             'direcao' => strtolower($direcao) === 'desc' ? 'desc' : 'asc',
             'pagina' => max(1, (int) ($dados['pagina'] ?? 1)),
         ];
@@ -2044,7 +2045,7 @@ final class AdminController
                 'categorias' => $arvore,
                 'categoriasMarcadas' => $marcadas,
                 'subcategoriasMarcadas' => $subcategorias,
-                'tamanhos' => ProductAdminService::SIZES,
+                'tamanhos' => Size::OFFERED,
                 'tamanhosMarcados' => [],
                 'erros' => $erros,
                 'valores' => $valores,
@@ -2070,7 +2071,7 @@ final class AdminController
             'categorias' => $this->products()->categories(),
             'categoriasMarcadas' => [],
             'subcategoriasMarcadas' => [],
-            'tamanhos' => ProductAdminService::SIZES,
+            'tamanhos' => Size::OFFERED,
             'tamanhosMarcados' => [],
             'erros' => $erros,
             'valores' => $valores,

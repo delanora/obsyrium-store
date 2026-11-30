@@ -1178,7 +1178,7 @@ Nada disso muda rota, permissão ou regra de negócio: é apresentação. `tests
 - A foto é a moldura da galeria (`3 / 4` no celular), com o mesmo `.admin-drop` de arrastar ou clicar.
 - A categoria é o "eyebrow" — o combobox de sempre, com as subcategorias aparecendo para a raiz marcada.
 - O nome é um campo de texto com a serifa do título; cor e material são campos que acompanham o texto digitado (`field-sizing: content`), na linha de apoio.
-- O preço cheio fica riscado e o preço é o número grande; o valor no pix e o selo `-n%` são calculados no `input` por `[data-pdp]`, sem campo extra.
+- O preço cheio fica riscado e o preço é o número grande; o valor no pix e o selo `-n%` são calculados no `input` por `[data-pdp]`, sem campo extra. O desconto do Pix sai de `Price::PIX_DISCOUNT_PERCENT` (a tela passa o número em `data-pix-discount`) e o rótulo de `Price::pixLabel()`, para a conta e o texto não divergirem.
 - Os tamanhos são as pílulas de sempre (todos marcados no cadastro) e o saldo inicial é uma linha só, "n peças por tamanho".
 - A descrição ocupa o lugar de "Detalhes", e o botão diz "Criar modelo" onde a loja mostra "Adicionar ao carrinho".
 - O que não aparece na página — endereço, peso, "na loja" e as cores já usadas — fica em "Ajustes do catálogo", um `<details>` fechado no fim: continua no mesmo POST, mas longe do que é visual.

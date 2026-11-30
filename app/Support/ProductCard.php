@@ -13,8 +13,6 @@ namespace App\Support;
  */
 final class ProductCard
 {
-    public const PIX_DISCOUNT = 5;
-    public const INSTALLMENTS = 3;
     public const FALLBACK_IMAGE = '/assets/images/placeholder.svg';
 
     /**
@@ -49,8 +47,8 @@ final class ProductCard
             'imageAlt' => (string) ($linha['image_alt'] ?? ''),
             'price' => Price::format($preco),
             'oldPrice' => $precoAntigo !== null ? Price::format($precoAntigo) : null,
-            'pix' => Price::withDiscount($preco, self::PIX_DISCOUNT),
-            'installments' => Price::installment($preco, self::INSTALLMENTS),
+            'pix' => Price::pix($preco),
+            'installments' => Price::installments($preco),
             'badge' => $selo,
             'badgeAccent' => $seloAcento,
             'soldOut' => $estoque === 0,

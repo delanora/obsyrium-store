@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Support\Price;
+use App\Support\Size;
 use PDO;
 
 /**
@@ -173,7 +174,7 @@ final class DashboardService
                 AND ' . $condicao . '
               ORDER BY ' . $disponivel . ' ' . $ordem . ',
                        p.name ASC,
-                       FIELD(v.size, \'PP\', \'P\', \'M\', \'G\', \'GG\', \'XG\', \'XGG\'),
+                       ' . Size::orderSql('v.size') . ',
                        v.size ASC
               LIMIT :limite'
         );

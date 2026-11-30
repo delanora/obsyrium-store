@@ -150,6 +150,8 @@
         var cheio = form.querySelector('#compare_price');
         var pix = form.querySelector('[data-pdp-pix]');
         var selo = form.querySelector('[data-pdp-off]');
+        // O desconto vem da tela, que o lê de Price::PIX_DISCOUNT_PERCENT.
+        var descontoPix = pix ? Number(pix.getAttribute('data-pix-discount')) || 0 : 0;
 
         if (!preco) {
             return;
@@ -182,7 +184,7 @@
             var desconto = de > valor && valor > 0 ? Math.round((1 - valor / de) * 100) : 0;
 
             if (pix) {
-                pix.textContent = dinheiro.format(valor * 0.95);
+                pix.textContent = dinheiro.format(valor * (1 - descontoPix / 100));
             }
 
             if (selo) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\Size;
 use PDO;
 
 /**
@@ -354,7 +355,7 @@ final class CatalogService
                FROM product_variants v
                INNER JOIN products p ON p.id = v.product_id
               WHERE p.is_active = 1
-              ORDER BY FIELD(v.size, 'PP', 'P', 'M', 'G', 'GG', 'XG'), v.size"
+              ORDER BY " . Size::orderSql('v.size') . ", v.size"
         )->fetchAll(PDO::FETCH_COLUMN);
 
         return array_values(array_map('strval', $linhas));

@@ -9,6 +9,13 @@ namespace App\Support;
  */
 final class Price
 {
+    /**
+     * Desconto no Pix e parcelas sem juros: a regra comercial da loja, lida
+     * pela vitrine, pela página do produto e pelo cadastro no painel.
+     */
+    public const PIX_DISCOUNT_PERCENT = 5;
+    public const INSTALLMENTS = 3;
+
     public static function format(int $cents): string
     {
         return 'R$ ' . number_format($cents / 100, 2, ',', '.');
@@ -48,6 +55,38 @@ final class Price
     public static function withDiscount(int $cents, int $percent): string
     {
         return self::format((int) round($cents * (100 - $percent) / 100));
+    }
+
+    /**
+     * Preço no Pix, já com o desconto da loja.
+     */
+    public static function pix(int $cents): string
+    {
+        return self::withDiscount($cents, self::PIX_DISCOUNT_PERCENT);
+    }
+
+    /**
+     * Parcelas sem juros da loja para o preço.
+     */
+    public static function installments(int $cents): string
+    {
+        return self::installment($cents, self::INSTALLMENTS);
+    }
+
+    /**
+     * O desconto do Pix como aparece na tela: "-5%".
+     */
+    public static function pixLabel(): string
+    {
+        return '-' . self::PIX_DISCOUNT_PERCENT . '%';
+    }
+
+    /**
+     * As parcelas como aparecem na vitrine: "3x".
+     */
+    public static function installmentLabel(): string
+    {
+        return self::INSTALLMENTS . 'x';
     }
 
     public static function discountPercent(int $from, int $to): int
