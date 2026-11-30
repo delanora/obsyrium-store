@@ -52,7 +52,7 @@ final class CheckoutController
     {
         $itens = $this->itens();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -93,7 +93,7 @@ final class CheckoutController
     {
         $this->itens();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -107,7 +107,7 @@ final class CheckoutController
     {
         $this->itens();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -347,20 +347,6 @@ final class CheckoutController
         $pdo = Connection::get();
 
         return new AccountService(new UserRepository($pdo), new AddressRepository($pdo));
-    }
-
-    private function csrfOk(): bool
-    {
-        if (Csrf::validate($_POST[Csrf::FIELD] ?? null)) {
-            return true;
-        }
-
-        http_response_code(403);
-        header('Content-Type: text/html; charset=UTF-8');
-
-        require dirname(__DIR__, 2) . '/resources/views/errors/403.php';
-
-        return false;
     }
 
     private function naoEncontrado(): never

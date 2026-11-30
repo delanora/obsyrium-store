@@ -92,12 +92,7 @@ final class PageController
      */
     public function sendMessage(): void
     {
-        if (!Csrf::validate($_POST[Csrf::FIELD] ?? null)) {
-            http_response_code(403);
-            header('Content-Type: text/html; charset=UTF-8');
-
-            require dirname(__DIR__, 2) . '/resources/views/errors/403.php';
-
+        if (!Csrf::guard()) {
             return;
         }
 

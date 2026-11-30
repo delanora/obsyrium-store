@@ -38,7 +38,7 @@ final class AuthController
 
     public function register(): void
     {
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -87,7 +87,7 @@ final class AuthController
      */
     public function registerWithGoogle(): void
     {
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -134,7 +134,7 @@ final class AuthController
 
     public function login(): void
     {
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -157,7 +157,7 @@ final class AuthController
 
     public function logout(): void
     {
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -208,20 +208,6 @@ final class AuthController
             new MailService(),
             new RegistrationThrottle(new RegistrationAttemptRepository($pdo))
         );
-    }
-
-    private function csrfOk(): bool
-    {
-        if (Csrf::validate($_POST[Csrf::FIELD] ?? null)) {
-            return true;
-        }
-
-        http_response_code(403);
-        header('Content-Type: text/html; charset=UTF-8');
-
-        require dirname(__DIR__, 2) . '/resources/views/errors/403.php';
-
-        return false;
     }
 
     /**

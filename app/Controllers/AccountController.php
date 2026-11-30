@@ -47,7 +47,7 @@ final class AccountController
     {
         $usuario = $this->usuario();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -69,7 +69,7 @@ final class AccountController
     {
         $usuario = $this->usuario();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -91,7 +91,7 @@ final class AccountController
     {
         $usuario = $this->usuario();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -115,7 +115,7 @@ final class AccountController
     {
         $usuario = $this->usuario();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -145,7 +145,7 @@ final class AccountController
     {
         $usuario = $this->usuario();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -185,7 +185,7 @@ final class AccountController
     {
         $usuario = $this->usuario();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -220,7 +220,7 @@ final class AccountController
     {
         $usuario = $this->usuario();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -238,7 +238,7 @@ final class AccountController
     {
         $usuario = $this->usuario();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -295,7 +295,7 @@ final class AccountController
     {
         $usuario = $this->usuario();
 
-        if (!$this->csrfOk()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -430,20 +430,6 @@ final class AccountController
             new LoginThrottle(new LoginAttemptRepository($pdo)),
             new OrderService($pdo)
         );
-    }
-
-    private function csrfOk(): bool
-    {
-        if (Csrf::validate($_POST[Csrf::FIELD] ?? null)) {
-            return true;
-        }
-
-        http_response_code(403);
-        header('Content-Type: text/html; charset=UTF-8');
-
-        require dirname(__DIR__, 2) . '/resources/views/errors/403.php';
-
-        return false;
     }
 
     /**

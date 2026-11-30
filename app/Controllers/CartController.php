@@ -24,7 +24,9 @@ final class CartController
 {
     public function add(): void
     {
-        $this->requireCsrf();
+        if (!Csrf::guard()) {
+            return;
+        }
 
         $erro = $this->service()->add(
             (int) ($_POST['variant_id'] ?? 0),
@@ -41,7 +43,9 @@ final class CartController
 
     public function update(): void
     {
-        $this->requireCsrf();
+        if (!Csrf::guard()) {
+            return;
+        }
 
         $erro = $this->service()->update(
             (int) ($_POST['variant_id'] ?? 0),
@@ -54,7 +58,9 @@ final class CartController
 
     public function remove(): void
     {
-        $this->requireCsrf();
+        if (!Csrf::guard()) {
+            return;
+        }
 
         $erro = $this->service()->remove((int) ($_POST['variant_id'] ?? 0));
 
@@ -109,20 +115,6 @@ final class CartController
         $metaRobots = 'noindex, follow';
 
         require $basePath . '/resources/views/layouts/site.php';
-    }
-
-    private function requireCsrf(): void
-    {
-        if (Csrf::validate($_POST[Csrf::FIELD] ?? null)) {
-            return;
-        }
-
-        http_response_code(403);
-        header('Content-Type: text/html; charset=UTF-8');
-
-        require dirname(__DIR__, 2) . '/resources/views/errors/403.php';
-
-        exit;
     }
 
     private function service(): CartService

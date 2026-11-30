@@ -45,4 +45,23 @@ final class Csrf
             && is_string($expected)
             && hash_equals($expected, $token);
     }
+
+    /**
+     * Porta de entrada dos controllers: confere o token do POST e, quando ele
+     * falta ou não bate, responde a mesma página 403 de todo o site. Devolve
+     * false para quem chama apenas parar o que estava fazendo.
+     */
+    public static function guard(): bool
+    {
+        if (self::validate($_POST[self::FIELD] ?? null)) {
+            return true;
+        }
+
+        http_response_code(403);
+        header('Content-Type: text/html; charset=UTF-8');
+
+        require dirname(__DIR__, 2) . '/resources/views/errors/403.php';
+
+        return false;
+    }
 }
