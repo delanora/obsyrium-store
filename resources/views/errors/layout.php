@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * Moldura das páginas de erro (403, 404 e 500).
+ * Moldura das páginas de erro (403, 404, 405 e 500).
  *
  * Os erros podem acontecer antes da sessão, do carrinho ou de qualquer dado da
  * loja estar disponível, então esta página não usa o layout do site: carrega só

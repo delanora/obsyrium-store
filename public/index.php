@@ -111,11 +111,33 @@ $router = new Router();
 
 (require $basePath . '/routes/web.php')($router);
 
-$matched = $router->dispatch(
-    $_SERVER['REQUEST_METHOD'] ?? 'GET',
-    $_SERVER['REQUEST_URI'] ?? '/'
-);
+$method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+
+// HEAD é o GET sem corpo: o handler roda e os cabeçalhos saem iguais, mas a
+// saída fica presa no buffer e só o tamanho dela vai no Content-Length.
+$head = $method === 'HEAD';
+
+if ($head) {
+    ob_start();
+}
+
+$matched = $router->dispatch($method, $uri);
 
 if (!$matched) {
-    $renderError(404);
+    $allowed = $router->allowedMethods($uri);
+
+    if ($allowed === []) {
+        $renderError(404);
+    } else {
+        // O caminho existe para outro método: 405 dizendo quais o atendem.
+        header('Allow: ' . implode(', ', $allowed));
+        $renderError(405);
+    }
+}
+
+if ($head) {
+    $body = (string) ob_get_clean();
+
+    header('Content-Length: ' . strlen($body));
 }

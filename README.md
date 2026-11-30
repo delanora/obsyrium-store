@@ -148,7 +148,7 @@ O document root aponta para `public/`, nunca para a raiz do repositório, confor
 - `public/.htaccess` reescreve para `index.php` as requisições que não correspondem a arquivos ou diretórios existentes, entregando tudo ao front controller.
 - `storage/logs/` é o diretório de escrita da aplicação (dono `www-data`, permissão `750`); o log fica em `storage/logs/app.log`, criado em tempo de execução e não versionado.
 - Composer instalado via pacote Debian. Ao ser executado como `root`, ele avisa sobre uso de superusuário e desabilita plugins; para permitir plugins, definir `COMPOSER_ALLOW_SUPERUSER=1`.
-- A raiz é atendida pelo front controller `public/index.php` e responde **200**. Caminhos sem rota registrada respondem **404** pela view `resources/views/errors/404.php`.
+- A raiz é atendida pelo front controller `public/index.php` e responde **200**. Caminhos sem rota registrada respondem **404** pela view `resources/views/errors/404.php`; caminho que existe só para outro método responde **405** com o cabeçalho `Allow` (`Router::allowedMethods()`), e **HEAD** é atendido pelas rotas de leitura.
 
 Comandos executados na preparação:
 
@@ -954,10 +954,11 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 
 ## 38. Páginas de erro
 
-- **Uma moldura para 403, 404 e 500**: `resources/views/errors/layout.php` monta a página inteira na identidade da loja — marca no topo, número grande em dourado, título, uma frase de contexto, dica e os botões **Voltar para a vitrine** e **Falar com a loja**. Cada erro é só um arquivo curto (`403.php`, `404.php`, `500.php`) que define status, título, mensagem e dica antes de incluir a moldura.
+- **Uma moldura para 403, 404, 405 e 500**: `resources/views/errors/layout.php` monta a página inteira na identidade da loja — marca no topo, número grande em dourado, título, uma frase de contexto, dica e os botões **Voltar para a vitrine** e **Falar com a loja**. Cada erro é só um arquivo curto (`403.php`, `404.php`, `405.php`, `500.php`) que define status, título, mensagem e dica antes de incluir a moldura.
 - **Sem depender da sessão**: a página carrega apenas `tokens.css`, `base.css`, `components.css` e `errors.css` (com `?v=` por `filemtime`), sem cabeçalho, carrinho, flash ou consulta ao banco — o erro pode acontecer antes de qualquer uma dessas peças existir.
-- **Mensagens**: o 403 mantém o texto de envio inválido (token CSRF vencido ou sessão expirada); o 404 não revela rota nem dado; o 500 não mostra detalhe técnico, que continua indo para `storage/logs/app.log`.
-- **Status HTTP**: cada chamador continua definindo o código (`http_response_code(403/404/500)`) antes de incluir a view; a moldura não altera o status.
+- **Mensagens**: o 403 mantém o texto de envio inválido (token CSRF vencido ou sessão expirada); o 404 não revela rota nem dado; o 405 só diz que o caminho não aceita aquele envio, e os métodos que aceita vão no cabeçalho `Allow`; o 500 não mostra detalhe técnico, que continua indo para `storage/logs/app.log`.
+- **Status HTTP**: cada chamador continua definindo o código (`http_response_code(403/404/405/500)`) antes de incluir a view; a moldura não altera o status.
+- **HEAD**: a rota de leitura atende `HEAD` como `GET`; o front controller prende a saída num buffer, manda o tamanho dela em `Content-Length` e descarta o corpo.
 - **Acessibilidade**: `main` com `id="conteudo"`, `h1` único, número decorativo com `aria-hidden`, `noindex, nofollow` e os botões empilhados no celular.
 - **Testes desta entrega**: 404 real em rota inexistente e 403 real em `POST /cadastro` sem token, ambos com o HTML novo e o status correto; 500 renderizado por inclusão direta da view, sem aviso de PHP; `errors.css` servido com 200.
 

@@ -66,8 +66,34 @@ final class RouterTest extends TestCase
 
         $this->assertFalse($this->router->dispatch('GET', '/nao-existe'));
         $this->assertFalse($this->router->dispatch('POST', '/sobre'));
-        $this->assertFalse($this->router->dispatch('HEAD', '/sobre'));
         $this->assertSame([], RouterProbeController::$chamadas);
+    }
+
+    public function testHeadIsDispatchedAsGet(): void
+    {
+        $this->router->get('/sobre', [RouterProbeController::class, 'estatico']);
+
+        $this->assertTrue($this->router->dispatch('HEAD', '/sobre'));
+        $this->assertSame(['estatico'], RouterProbeController::$chamadas);
+    }
+
+    public function testHeadDoesNotMatchAPostRoute(): void
+    {
+        $this->router->post('/ideia', [RouterProbeController::class, 'estatico']);
+
+        $this->assertFalse($this->router->dispatch('HEAD', '/ideia'));
+        $this->assertSame([], RouterProbeController::$chamadas);
+    }
+
+    public function testAllowedMethodsListsWhatThePathAccepts(): void
+    {
+        $this->router->get('/sobre', [RouterProbeController::class, 'estatico']);
+        $this->router->post('/sobre', [RouterProbeController::class, 'estatico']);
+        $this->router->post('/ideia', [RouterProbeController::class, 'estatico']);
+
+        $this->assertSame(['GET', 'HEAD', 'POST'], $this->router->allowedMethods('/sobre?x=1'));
+        $this->assertSame(['POST'], $this->router->allowedMethods('/ideia'));
+        $this->assertSame([], $this->router->allowedMethods('/nao-existe'));
     }
 
     public function testFirstRegisteredRouteWins(): void

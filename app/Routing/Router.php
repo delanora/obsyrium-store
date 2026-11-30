@@ -49,13 +49,17 @@ final class Router
     /**
      * Despacha a requisição para o handler da primeira rota que casar.
      *
+     * HEAD é o GET sem corpo: a rota de leitura atende os dois e quem descarta
+     * o corpo é o front controller.
+     *
      * @return bool true quando havia rota registrada para método e caminho.
      */
     public function dispatch(string $method, string $uri): bool
     {
         $path = $this->normalize((string) parse_url($uri, PHP_URL_PATH));
+        $method = strtoupper($method);
 
-        foreach ($this->routes[strtoupper($method)] ?? [] as $route) {
+        foreach ($this->routes[$method === 'HEAD' ? 'GET' : $method] ?? [] as $route) {
             if (preg_match($route['regex'], $path, $matches) !== 1) {
                 continue;
             }
@@ -86,6 +90,40 @@ final class Router
         }
 
         return false;
+    }
+
+    /**
+     * Métodos que atendem o caminho, para o cabeçalho `Allow` da resposta 405.
+     *
+     * HEAD acompanha o GET. Caminho sem rota nenhuma devolve lista vazia —
+     * aí a resposta é 404, não 405.
+     *
+     * @return list<string>
+     */
+    public function allowedMethods(string $uri): array
+    {
+        $path = $this->normalize((string) parse_url($uri, PHP_URL_PATH));
+        $metodos = [];
+
+        foreach ($this->routes as $method => $routes) {
+            foreach ($routes as $route) {
+                if (preg_match($route['regex'], $path) === 1) {
+                    $metodos[] = $method;
+
+                    break;
+                }
+            }
+        }
+
+        sort($metodos);
+
+        $posicao = array_search('GET', $metodos, true);
+
+        if ($posicao !== false) {
+            array_splice($metodos, $posicao + 1, 0, ['HEAD']);
+        }
+
+        return $metodos;
     }
 
     /**
