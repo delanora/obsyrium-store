@@ -1231,3 +1231,16 @@ Revisão feita com uma conta de administrador temporária, tela por tela, em 144
 - **Contato**: os dois canais ficam lado a lado no computador e o formulário perdeu o cartão dentro do cartão.
 - **Clientes (busca)**: a barra de filtro usa duas colunas, no lugar da grade larga de pedidos.
 - O botão nativo de escolher arquivo passou a seguir o tema escuro.
+
+## 49. Acessibilidade revisada
+
+Revisão feita sobre o layout como ele está: nenhuma cor, fonte, espaçamento ou estrutura da identidade foi alterada. O que foi conferido e o resultado:
+
+- **Contraste medido** (WCAG 2.1, luminância relativa): texto `#f2ece3` sobre o fundo `#080707` = 17,13:1; secundário `#a89b8b` = 7,40:1, e 6,91:1 sobre `surface`; dourado `#c9a063` = 8,33:1, e 7,78:1 sobre `surface`; preto sobre o dourado = 8,33:1; `danger` = 5,40:1; `success` = 8,06:1; `warning` = 8,83:1 — todos acima de 4,5:1 para texto normal (3:1 para texto grande).
+- **Único ponto fora do AA**: `--color-text-subtle` (`#7a6f63`) dá 4,10:1 sobre o fundo e 3,83:1 sobre `surface`, em legendas e textos de apoio da conta e do painel. Corrigir exige mexer na paleta, então a decisão ficou para a onda 9, junto do restante da acessibilidade; nada foi alterado nesta revisão.
+- **Foco visível**: `base.css` aplica `:focus-visible` em todo o site com anel de 2 px (`--focus-ring-width`) na cor de acento (`--focus-ring-color`), e os componentes que escondem o controle nativo (`.size-option`, `.field__input`, `.catalog-field__input`, `.flash__close`, chips e selects do painel) repetem o anel no rótulo.
+- **Teclado**: atalho “Ir para o conteúdo” no cabeçalho; o menu do celular, a gaveta do carrinho, os menus do painel e os diálogos do hero fecham com `Esc` (`site.js` e `admin.js`).
+- **Imagens**: toda `<img>` da vitrine, do produto e da galeria recebe `alt` do banco (o texto alternativo de cada foto é editável no painel); miniaturas decorativas usam `alt=""`.
+- **Tabelas**: cabeçalhos com `scope="col"` nas listas do painel.
+- **Formulários**: campo visível com `<label>` associado, inclusive quando o rótulo é visualmente escondido porque a coluna da tabela já diz o que é.
+- **Estrutura e idioma**: `lang="pt-BR"` nos layouts do site, do painel, de impressão e das páginas de erro; `main` com `id="conteudo"`; páginas de erro com `noindex, nofollow`.
