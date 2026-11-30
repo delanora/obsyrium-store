@@ -1139,3 +1139,77 @@ Se `APP_URL` não for o endereço pelo qual o navegador acessa a loja, defina `G
 
 **Não testado com o Google de verdade**: a suíte cobre a montagem da URL, a troca de código com transporte simulado, as recusas e as guardas de sessão. O ida-e-volta real (consentimento, callback com `code` válido, login efetivo) só pode ser conferido depois das credenciais.
 
+
+## 48. Navegação e apresentação do painel
+
+O menu do painel é montado em `resources/views/layouts/admin.php` a partir de uma lista única de itens, cada um com rótulo, endereço, permissão, **grupo** e **ícone**. A ordem dos grupos é a ordem da lista: Visão geral, Vendas (pedidos, clientes, cupons, avaliações), Catálogo (estoque, categorias, guia de medidas), Conteúdo (página inicial, páginas, contato, mensagens), Operação (frete, loja, equipe, auditoria) e Conta. O `array_filter` por `AdminRole::allows` continua sendo o que decide o que aparece — o agrupamento não afrouxa permissão nenhuma.
+
+Cada página abre com o nome do grupo no `admin-head__eyebrow`, então o cabeçalho, o item marcado no menu e o endereço contam a mesma história.
+
+**No celular** a coluna lateral vira uma gaveta: o botão "Menu" da barra abre, o fundo escuro ou o "Fechar" fecha. A gaveta é um `checkbox` escondido com `label`, então funciona sem JavaScript; no desktop o botão e o fundo somem e a coluna fica fixa. Com a gaveta aberta o conteúdo de trás não rola (`body:has(...)`).
+
+**Estados vazios** usam `resources/views/partials/admin-empty.php`: ícone, título e, quando existe próximo passo, um botão. Cada tela monta o array `$vazio` (`titulo`, `texto`, `acao`, `icone`) antes do `require`. Busca sem resultado ganha "Limpar busca"; lista sem registro aponta para o cadastro.
+
+As tabelas ganharam cabeçalho fixo, zebra discreta e o mesmo realce de linha no hover; os rótulos e as ajudas dos formulários do painel ficaram um tom mais claros, porque são lidos o tempo todo. O dashboard abre com quatro atalhos (novo modelo, pedidos, estoque e mensagens, com o contador de não lidas).
+
+Nada disso muda rota, permissão ou regra de negócio: é apresentação. `tests/Feature/AdminNavigationTest.php` confere os grupos, o item atual marcado, o botão da gaveta e o estado vazio dos pedidos.
+
+### Página por página
+
+- **Pedido**: o detalhe abre com a linha de etapas (aguardando pagamento → pago → enviado → entregue), a atual destacada e as anteriores marcadas como cumpridas; cancelado troca a linha por uma faixa vermelha. O e-mail do cliente virou link.
+- **Avaliações**: nota em estrelas (com rótulo para leitor de tela), situação como selo colorido e estado vazio próprio por filtro.
+- **Cliente**: a ficha abre com "Enviar e-mail"; contato em lista de rótulo e valor, não em campos com cara de formulário.
+- **Contato**: canais e mensagens em painéis iguais aos do resto do painel. A seção mostra as cinco mensagens mais recentes e o total, com link para a caixa completa — antes ela era sempre vazia, porque o controller não passava as mensagens para a view. A data passou a usar um formatador local, que também faltava na view.
+- **Minha conta**: dados de acesso em lista de rótulo e valor, deixando claro que nome, e-mail e papel não são editáveis ali.
+- **Mensagens**: no celular cada mensagem vira cartão, com contato, texto e ações na vertical.
+
+### Fluxo das telas de catálogo, conteúdo e frete
+
+- **Categorias**: a tela abre com o resumo do catálogo (principais, subcategorias, produtos vinculados e quantas estão fora da loja). "Nova categoria" virou um bloco recolhível — abre sozinho quando há erro no formulário ou quando ainda não existe categoria nenhuma.
+- **Página inicial**: com fotos no topo, a galeria vem primeiro e "Adicionar foto" fica recolhido, mostrando "N de 6 no topo"; sem foto, o envio aparece aberto. A contagem também aparece no título da seção.
+- **Páginas**: cada bloco mostra título e começo do texto sempre visíveis, com o editor recolhido em "Editar texto"; bloco com erro abre o editor automaticamente. A ordem e o apagar continuam no cabeçalho do bloco.
+- **Frete**: o painel do Melhor Envio mostra "Conectado"/"Não conectado" no título, o passo a passo ficou em "Como conectar", e o "Salvar frete" agora acompanha a rolagem (são 27 estados na tabela).
+- **Produto**: sem seções de formulário — cadastro e edição são a própria página do item, com cada campo onde o texto aparece na loja (subseção seguinte).
+
+### Cadastro e edição como a página do item
+
+"Novo modelo" e a edição de um modelo (`resources/views/admin/produto-pdp.php`, a mesma view nos dois modos) não têm prévia nem coluna de dados: a tela é a própria página de compra e cada campo fica onde o texto aparece na loja. Não há um formulário à esquerda e um espelho à direita.
+
+- A foto é a moldura da galeria (`3 / 4` no celular), com o mesmo `.admin-drop` de arrastar ou clicar.
+- A categoria é o "eyebrow" — o combobox de sempre, com as subcategorias aparecendo para a raiz marcada.
+- O nome é um campo de texto com a serifa do título; cor e material são campos que acompanham o texto digitado (`field-sizing: content`), na linha de apoio.
+- O preço cheio fica riscado e o preço é o número grande; o valor no pix e o selo `-n%` são calculados no `input` por `[data-pdp]`, sem campo extra.
+- Os tamanhos são as pílulas de sempre (todos marcados no cadastro) e o saldo inicial é uma linha só, "n peças por tamanho".
+- A descrição ocupa o lugar de "Detalhes", e o botão diz "Criar modelo" onde a loja mostra "Adicionar ao carrinho".
+- O que não aparece na página — endereço, peso, "na loja" e as cores já usadas — fica em "Ajustes do catálogo", um `<details>` fechado no fim: continua no mesmo POST, mas longe do que é visual.
+
+Nada é enviado por JavaScript: são inputs de verdade dentro do mesmo formulário (`id="produto-form"`), com CSRF, `voltar` e `enctype` de sempre.
+
+Na edição (`$adminProduto` preenchido) a moldura da foto dá lugar à galeria — foto principal, miniaturas com ordem, descrição de cada foto e exclusão e o envio de novas, cada uma no seu `<form>`, fora do formulário principal para não aninhar forms — e as pílulas de tamanho viram texto, porque quem manda no tamanho é a tabela de saldo logo abaixo do cartão. O saldo de cada tamanho continua no mesmo POST `/saldo`, com motivo e auditoria. As cores usadas ficam em "Ajustes do catálogo" com o `×` que as apaga da lista.
+
+### Envio de fotos
+
+Toda tela que recebe imagem (fotos do produto, novo modelo e fotos do topo da página inicial) usa o mesmo componente: `.admin-drop`, uma moldura tracejada com um "+" que aceita a foto arrastada ou o clique em qualquer ponto dela. O `<input type="file">` continua sendo o campo de verdade — o componente é só apresentação, então o envio segue o formulário de sempre, sem rota nova e sem JavaScript obrigatório.
+
+Com JavaScript (`[data-upload]` em `public/assets/js/admin.js`):
+
+- a prévia de cada foto aparece na hora, com o nome do arquivo e um "×" para tirar da lista antes de enviar;
+- arrastar de novo soma às fotos já escolhidas, em vez de trocar a seleção;
+- o botão de enviar nasce desabilitado e só habilita quando há arquivo (sem script, ele nasce ativo e o `required` do campo faz o resto);
+- a moldura encolhe para uma faixa fina quando já existe foto escolhida, deixando a prévia em destaque.
+
+A prévia usa `URL.createObjectURL`, que precisa de `blob:` no `img-src` da CSP — é o único acréscimo em `SecurityHeaders`.
+
+### Passe de usabilidade (computador e celular)
+
+Revisão feita com uma conta de administrador temporária, tela por tela, em 1440 px e 390 px. O que mudou:
+
+- **Estoque**: a tabela pedia 1564 px e era cortada em 1440, escondendo situação e ações. SKU e reservado agora só aparecem a partir de 118 rem; abaixo disso o ajuste de saldo quebra em duas linhas (número e motivo, depois salvar) e a tabela cabe inteira, sem rolagem lateral.
+- **Clientes** e **Equipe**: no celular as tabelas viram cartões — nome e e-mail em cima, números e situação com rótulo embaixo, e os controles de papel numa linha só. Antes a coluna de ações ficava fora da tela.
+- **Página inicial**: as fotos do topo usam `auto-fit`; com três fotos elas ocupam a linha em vez de deixar duas colunas vazias.
+- **Páginas**: as abas quebram de linha no computador em vez de ficarem cortadas na borda (no celular a faixa continua rolando na horizontal).
+- **Frete** e **Produto**: a barra de salvar virou uma faixa com contorno e desfoque, em vez de um botão solto por cima do conteúdo; no celular ela volta para o fim do formulário, que era onde cobria o começo do painel seguinte.
+- **Produto no celular**: as fotos param em 17 rem de altura, então o formulário aparece sem três rolagens de galeria.
+- **Contato**: os dois canais ficam lado a lado no computador e o formulário perdeu o cartão dentro do cartão.
+- **Clientes (busca)**: a barra de filtro usa duas colunas, no lugar da grade larga de pedidos.
+- O botão nativo de escolher arquivo passou a seguir o tema escuro.

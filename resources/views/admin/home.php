@@ -32,7 +32,7 @@ $total = count($adminHero);
 
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Conteúdo</p>
 		<h1 class="admin-head__title">Página inicial</h1>
 		<p class="admin-head__text">As fotos do topo da loja e o texto que aparece sobre cada uma. Sem texto, a foto aparece sozinha.</p>
 	</div>
@@ -42,31 +42,73 @@ $total = count($adminHero);
 	</p>
 </header>
 
+<?php if ($total > 0): ?>
+	<?php // Com fotos no topo, a galeria é o que importa: o envio fica recolhido. ?>
+	<details class="admin-disclosure admin-hero__enviar">
+		<summary class="admin-disclosure__summary">
+			<span>Adicionar foto</span>
+			<span class="admin-disclosure__hint"><?= $total ?> de <?= $adminHeroMax ?> no topo</span>
+		</summary>
+
+		<div class="admin-disclosure__body">
+<?php else: ?>
 <section class="admin-product__form" aria-labelledby="hero-enviar-titulo">
 	<h2 class="admin-product__subtitle" id="hero-enviar-titulo">Adicionar foto</h2>
+	<p class="field__hint">A primeira foto é a que abre a página. Dá para trocar a imagem e mudar a ordem depois.</p>
+<?php endif; ?>
 
 	<?php if ($total >= $adminHeroMax): ?>
 		<p class="admin-product__empty">O topo já tem <?= $adminHeroMax ?> fotos. Apague uma para enviar outra.</p>
 	<?php else: ?>
-		<form class="admin-upload" action="/admin/pagina-inicial/foto" method="post" enctype="multipart/form-data">
+		<form class="admin-drop" data-upload action="/admin/pagina-inicial/foto" method="post" enctype="multipart/form-data">
 			<?= Csrf::field() ?>
 
-			<label class="field__label" for="hero-foto">Foto do topo</label>
-			<input class="admin-upload__input" id="hero-foto" name="imagem" type="file" accept="image/jpeg,image/png,image/webp" required>
-			<p class="field__hint">JPG, PNG ou WebP, até <?= $escape($adminHeroLimite) ?>. De preferência na horizontal, com pelo menos 1600 px de largura.</p>
-			<button class="button" type="submit">Enviar foto</button>
+			<div class="admin-drop__zone">
+				<span class="admin-drop__badge" aria-hidden="true">+</span>
+				<span class="admin-drop__title">Arraste a foto para cá ou clique para escolher</span>
+				<span class="admin-drop__hint">
+					JPG, PNG ou WebP, até <?= $escape($adminHeroLimite) ?>.
+					De preferência na horizontal, com pelo menos 1600 px de largura.
+				</span>
+				<input
+					class="admin-drop__input"
+					id="hero-foto"
+					name="imagem"
+					type="file"
+					accept="image/jpeg,image/png,image/webp"
+					required
+					aria-label="Foto do topo da página inicial"
+				>
+			</div>
+
+			<ul class="admin-drop__files" data-upload-preview hidden></ul>
+			<p class="admin-drop__count" data-upload-count hidden></p>
+
+			<button class="button" type="submit" data-upload-submit>Enviar foto</button>
 		</form>
 	<?php endif; ?>
+<?php if ($total > 0): ?>
+		</div>
+	</details>
+<?php else: ?>
 </section>
+<?php endif; ?>
 
 <section aria-labelledby="hero-fotos-titulo">
 	<h2 class="admin-product__subtitle" id="hero-fotos-titulo">
 		Fotos no topo
-		<span class="admin-cats__count"><?= $total ?></span>
+		<span class="admin-cats__count"><?= $total ?> de <?= $adminHeroMax ?></span>
 	</h2>
 
 	<?php if ($adminHero === []): ?>
-		<p class="admin-empty">Nenhuma foto no topo ainda. A loja mostra o fundo padrão até a primeira foto.</p>
+		<?php
+		$vazio = [
+			'titulo' => 'Nenhuma foto no topo ainda',
+			'texto' => 'A loja mostra o fundo padrão até a primeira foto. Envie uma imagem abaixo para abrir a página com ela.',
+			'icone' => 'imagem',
+		];
+		require __DIR__ . '/../partials/admin-empty.php';
+		?>
 	<?php else: ?>
 		<p class="admin-hero__hint">Clique numa foto para editar o título, o texto e o botão. Use as setas para mudar a ordem — a primeira foto é a que abre a página.</p>
 

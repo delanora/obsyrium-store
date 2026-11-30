@@ -20,6 +20,10 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 
 $whatsapp = (string) ($adminValores['whatsapp'] ?? $adminContato['whatsapp'] ?? '');
 $instagram = (string) ($adminValores['instagram'] ?? $adminContato['instagram'] ?? '');
+$data = static fn (string $valor): string => $valor !== '' ? date('d/m/Y H:i', strtotime($valor)) : '—';
+
+// A caixa completa vive em Mensagens; aqui ficam as cinco mais recentes.
+$recentes = array_slice($adminMensagens, 0, 5);
 ?>
 <p class="admin-crumb">
 	<a href="/admin">Dashboard</a>
@@ -29,7 +33,7 @@ $instagram = (string) ($adminValores['instagram'] ?? $adminContato['instagram'] 
 
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Conteúdo</p>
 		<h1 class="admin-head__title">Contato</h1>
 		<p class="admin-head__text">Canais exibidos na página Contato da loja.</p>
 	</div>
@@ -50,8 +54,9 @@ $instagram = (string) ($adminValores['instagram'] ?? $adminContato['instagram'] 
 	</div>
 <?php endif; ?>
 
-<section aria-labelledby="contato-canais-titulo">
-	<h2 class="admin-product__subtitle" id="contato-canais-titulo">Canais de atendimento</h2>
+<section class="admin-panel" aria-labelledby="contato-canais-titulo">
+	<h2 class="admin-panel__title" id="contato-canais-titulo">Canais de atendimento</h2>
+	<p class="admin-panel__text">O que aparece na página de contato da loja. As mensagens do formulário ficam logo abaixo.</p>
 
 	<form class="admin-contact__form" action="/admin/contato" method="post">
 		<?= Csrf::field() ?>
@@ -74,14 +79,23 @@ $instagram = (string) ($adminValores['instagram'] ?? $adminContato['instagram'] 
 	</form>
 </section>
 
-<section aria-labelledby="contato-mensagens-titulo">
-	<h2 class="admin-product__subtitle" id="contato-mensagens-titulo">
+<section class="admin-panel" aria-labelledby="contato-mensagens-titulo">
+	<h2 class="admin-panel__title" id="contato-mensagens-titulo">
 		Mensagens recebidas
-		<span class="admin-cats__count"><?= count($adminMensagens) ?></span>
+		<span class="admin-cats__count"><?= (int) ($adminMensagensContagem['todas'] ?? 0) ?></span>
 	</h2>
 
-	<?php if ($adminMensagens === []): ?>
-		<p class="admin-empty">Nenhuma mensagem recebida ainda.</p>
+	<p class="admin-panel__text">As cinco mais recentes. A caixa completa, com lixeira e filtros, fica em <a href="/admin/mensagens">Mensagens</a>.</p>
+
+	<?php if ($recentes === []): ?>
+		<?php
+		$vazio = [
+			'titulo' => 'Nenhuma mensagem recebida ainda',
+			'texto' => 'O formulário de contato da loja entrega as mensagens aqui.',
+			'icone' => 'inbox',
+		];
+		require __DIR__ . '/../partials/admin-empty.php';
+		?>
 	<?php else: ?>
 		<div class="admin-table-wrap">
 			<table class="admin-table">
@@ -94,7 +108,7 @@ $instagram = (string) ($adminValores['instagram'] ?? $adminContato['instagram'] 
 				</thead>
 
 				<tbody>
-					<?php foreach ($adminMensagens as $mensagem): ?>
+					<?php foreach ($recentes as $mensagem): ?>
 						<tr>
 							<td class="admin-contact__date"><?= $escape($data($mensagem['created_at'])) ?></td>
 							<td>
@@ -107,5 +121,9 @@ $instagram = (string) ($adminValores['instagram'] ?? $adminContato['instagram'] 
 				</tbody>
 			</table>
 		</div>
+
+		<?php if (count($adminMensagens) > count($recentes)): ?>
+			<p class="admin-panel__text"><a class="admin-link-button" href="/admin/mensagens">Ver todas as <?= count($adminMensagens) ?> mensagens</a></p>
+		<?php endif; ?>
 	<?php endif; ?>
 </section>

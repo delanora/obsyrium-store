@@ -33,7 +33,7 @@ $linkDaPagina = static fn (int $numero): string => '/admin/estoque/movimentacoes
 ?>
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Catálogo</p>
 		<h1 class="admin-head__title">Movimentações de estoque</h1>
 		<p class="admin-head__text">Vendas, cancelamentos e ajustes manuais, do mais novo para o mais antigo, com a quantidade, o motivo, quem mexeu e quando.</p>
 	</div>
@@ -44,7 +44,14 @@ $linkDaPagina = static fn (int $numero): string => '/admin/estoque/movimentacoes
 </header>
 
 <?php if ($adminMovimentos['itens'] === []): ?>
-	<p class="admin-empty">Nenhuma movimentação registrada ainda. Vendas, cancelamentos e ajustes de saldo aparecem aqui.</p>
+	<?php
+	$vazio = [
+		'titulo' => 'Nenhuma movimentação registrada',
+		'texto' => 'Vendas, cancelamentos e ajustes de saldo aparecem aqui, com autor e data.',
+		'icone' => 'caixa',
+	];
+	require __DIR__ . '/../partials/admin-empty.php';
+	?>
 <?php else: ?>
 	<div class="admin-table-wrap">
 		<table class="admin-table admin-table--movimentos">

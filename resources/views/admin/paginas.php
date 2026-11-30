@@ -78,7 +78,14 @@ $endereco = [
 <?php endif; ?>
 
 <?php if ($adminPaginas === []): ?>
-	<p class="admin-empty">Nenhuma página cadastrada.</p>
+	<?php
+	$vazio = [
+		'titulo' => 'Nenhuma página cadastrada',
+		'texto' => 'Crie a primeira página abaixo: ela vira um endereço próprio na loja.',
+		'icone' => 'caixa',
+	];
+	require __DIR__ . '/../partials/admin-empty.php';
+	?>
 <?php else: ?>
 	<nav class="admin-tabs" aria-label="Páginas">
 		<?php foreach ($adminPaginas as $item): ?>
@@ -139,7 +146,14 @@ $endereco = [
 			</div>
 
 			<?php if ($blocos === []): ?>
-				<p class="admin-empty">Nenhum bloco nesta página ainda.</p>
+				<?php
+				$vazio = [
+					'titulo' => 'Nenhum bloco nesta página ainda',
+					'texto' => 'Adicione um bloco no formulário acima para montar o conteúdo.',
+					'icone' => 'caixa',
+				];
+				require __DIR__ . '/../partials/admin-empty.php';
+				?>
 			<?php endif; ?>
 
 			<?php foreach ($blocos as $indice => $bloco): ?>
@@ -177,6 +191,14 @@ $endereco = [
 						</div>
 					</header>
 
+					<p class="admin-pages__bloco-resumo">
+						<?= ($campos['heading'] ?? '') !== '' ? $escape((string) $campos['heading']) : 'Bloco sem título' ?>
+						<span><?= ($campos['body'] ?? '') === '' ? 'sem texto' : $escape(mb_strimwidth(trim((string) $campos['body']), 0, 70, '…')) ?></span>
+					</p>
+
+					<details class="admin-pages__editar"<?= $comErro ? ' open' : '' ?>>
+						<summary>Editar texto</summary>
+
 					<form class="admin-pages__form" method="post" action="/admin/paginas/<?= $idPagina ?>/blocos/<?= $blocoId ?>">
 						<?= Csrf::field() ?>
 
@@ -208,6 +230,7 @@ $endereco = [
 							<button class="button" type="submit">Salvar bloco</button>
 						</p>
 					</form>
+					</details>
 				</article>
 			<?php endforeach; ?>
 		</section>

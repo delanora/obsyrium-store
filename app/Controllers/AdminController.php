@@ -63,7 +63,7 @@ final class AdminController
 
     public function login(): void
     {
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -79,7 +79,7 @@ final class AdminController
 
     public function logout(): void
     {
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -289,7 +289,7 @@ final class AdminController
 
         $numero = (string) ($params['number'] ?? '');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -408,7 +408,7 @@ final class AdminController
     {
         $admin = $this->admin('estoque.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -455,7 +455,7 @@ final class AdminController
     {
         $this->admin('estoque.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -478,7 +478,7 @@ final class AdminController
     {
         $this->admin('estoque.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -506,7 +506,7 @@ final class AdminController
     {
         $admin = $this->admin('catalogo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -568,7 +568,7 @@ final class AdminController
     {
         $admin = $this->admin('catalogo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -603,7 +603,7 @@ final class AdminController
     {
         $admin = $this->admin('catalogo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -657,7 +657,7 @@ final class AdminController
     {
         $this->admin('catalogo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -678,7 +678,7 @@ final class AdminController
      */
     private function moveCategory(array $params, int $direction): void
     {
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -729,7 +729,7 @@ final class AdminController
     {
         $admin = $this->admin('conteudo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -760,7 +760,7 @@ final class AdminController
     {
         $admin = $this->admin('frete.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -794,7 +794,7 @@ final class AdminController
     {
         $admin = $this->admin('loja.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -862,7 +862,7 @@ final class AdminController
     {
         $this->admin('frete.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -928,7 +928,7 @@ final class AdminController
     {
         $this->admin('frete.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -983,7 +983,7 @@ final class AdminController
     {
         $this->admin('pedidos.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1013,7 +1013,7 @@ final class AdminController
     {
         $admin = $this->admin('conteudo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1047,7 +1047,7 @@ final class AdminController
     {
         $this->admin('conteudo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1072,7 +1072,7 @@ final class AdminController
     {
         $admin = $this->admin('conteudo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1105,7 +1105,7 @@ final class AdminController
     {
         $this->admin('conteudo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1150,7 +1150,7 @@ final class AdminController
      */
     private function movePageBlock(array $params, int $direction): void
     {
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1181,7 +1181,7 @@ final class AdminController
     {
         $admin = $this->admin('conteudo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1211,6 +1211,8 @@ final class AdminController
 
         $this->render('contato', 'Contato — Administração Obsyrium', $admin, 'contato', [
             'contato' => $servico->settings(),
+            'mensagens' => $servico->messages(),
+            'mensagensContagem' => $servico->counts(),
             'erros' => $erros,
             'valores' => $valores,
         ]);
@@ -1229,7 +1231,7 @@ final class AdminController
     {
         $this->admin('mensagens.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1258,7 +1260,7 @@ final class AdminController
     {
         $this->admin('mensagens.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1278,7 +1280,7 @@ final class AdminController
     {
         $this->admin('mensagens.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1298,7 +1300,7 @@ final class AdminController
     {
         $this->admin('mensagens.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1365,7 +1367,7 @@ final class AdminController
     {
         $this->admin('conteudo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1393,7 +1395,7 @@ final class AdminController
     {
         $this->admin('conteudo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1420,7 +1422,7 @@ final class AdminController
     {
         $this->admin('conteudo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1443,7 +1445,7 @@ final class AdminController
     {
         $this->admin('conteudo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1501,7 +1503,7 @@ final class AdminController
     {
         $admin = $this->admin('catalogo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1528,7 +1530,7 @@ final class AdminController
     {
         $this->admin('catalogo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1553,7 +1555,7 @@ final class AdminController
     {
         $this->admin('catalogo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1596,7 +1598,7 @@ final class AdminController
      */
     private function movePhoto(array $params, int $direction): void
     {
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1637,7 +1639,7 @@ final class AdminController
     {
         $this->admin('catalogo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1658,7 +1660,7 @@ final class AdminController
     {
         $this->admin('catalogo.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1679,7 +1681,7 @@ final class AdminController
     {
         $admin = $this->admin('estoque.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1820,7 +1822,7 @@ final class AdminController
     {
         $this->admin('clientes.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1856,7 +1858,7 @@ final class AdminController
     {
         $admin = $this->admin('equipe.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1886,7 +1888,7 @@ final class AdminController
     {
         $admin = $this->admin('equipe.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -1915,7 +1917,7 @@ final class AdminController
     {
         $admin = $this->admin('equipe.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -2032,7 +2034,7 @@ final class AdminController
         [$marcadas, $subcategorias] = $this->estadoCategorias($produto['category_ids'], $arvore);
 
         $this->render(
-            'produto',
+            'produto-pdp',
             sprintf('%s — Administração Obsyrium', (string) $produto['name']),
             $admin,
             'estoque',
@@ -2062,7 +2064,7 @@ final class AdminController
      */
     private function renderNewProduct(array $admin, array $erros = [], array $valores = []): void
     {
-        $this->render('produto', 'Novo modelo — Administração Obsyrium', $admin, 'estoque', [
+        $this->render('produto-pdp', 'Novo modelo — Administração Obsyrium', $admin, 'estoque', [
             'produto' => null,
             'modo' => 'novo',
             'categorias' => $this->products()->categories(),
@@ -2380,7 +2382,7 @@ final class AdminController
      */
     private function moveHero(array $params, int $direction): void
     {
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -2405,7 +2407,7 @@ final class AdminController
     {
         $admin = $this->admin('painel.ver');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -2458,7 +2460,7 @@ final class AdminController
     {
         $admin = $this->admin('cupons.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -2492,7 +2494,7 @@ final class AdminController
     {
         $admin = $this->admin('cupons.gerir');
 
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -2560,7 +2562,7 @@ final class AdminController
      */
     private function moderateReview(array $params, string $status): void
     {
-        if (!$thisCsrf::guard()) {
+        if (!Csrf::guard()) {
             return;
         }
 
@@ -2634,7 +2636,6 @@ final class AdminController
             'erros' => $erros,
         ]);
     }
-
 
     private function redirect(string $path): never
     {

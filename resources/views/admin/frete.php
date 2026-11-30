@@ -61,7 +61,7 @@ $melhorEnvioLigado = $modo === 'melhorenvio';
 
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Loja</p>
+		<p class="admin-head__eyebrow">Operação</p>
 		<h1 class="admin-head__title">Frete e entrega</h1>
 		<p class="admin-head__text">
 			Frete calculado pelo CEP do endereço: cotação no Melhor Envio ou tabela por estado, mais frete grátis e retirada na loja.
@@ -135,18 +135,31 @@ $melhorEnvioLigado = $modo === 'melhorenvio';
 	</section>
 
 	<section class="admin-panel" aria-labelledby="frete-calculo">
-		<h2 class="admin-panel__title" id="frete-calculo">Cálculo automático (Melhor Envio)</h2>
-		<p class="admin-note">
-			O Melhor Envio reúne Correios, Jadlog, Loggi e outras transportadoras numa conta só.
-			Crie um aplicativo no painel do Melhor Envio, cadastre o endereço de retorno abaixo e informe
-			Client ID e Client Secret. Depois clique em <strong>Conectar</strong> e autorize a conta.
-			O token dura 30 dias e é renovado sozinho; sem conexão, o checkout usa a tabela por estado.
-		</p>
-		<p class="admin-note">
-			No aplicativo, o endereço de retorno precisa ser <strong>idêntico</strong> ao mostrado no fim deste bloco
-			(ele sai do <code>APP_URL</code>, o domínio oficial da loja): se divergir — outro domínio, IP da rede ou http no lugar de https —
-			o Melhor Envio recusa a autorização. As credenciais também têm de ser do mesmo ambiente do aplicativo marcado abaixo.
-		</p>
+		<h2 class="admin-panel__title" id="frete-calculo">
+			Cálculo automático (Melhor Envio)
+			<span class="admin-status <?= $conectado ? 'admin-status--ok' : 'admin-status--off' ?>"><?= $conectado ? 'Conectado' : 'Não conectado' ?></span>
+		</h2>
+
+		<details class="admin-disclosure admin-frete__ajuda">
+			<summary class="admin-disclosure__summary">
+				<span>Como conectar</span>
+				<span class="admin-disclosure__hint">Passo a passo e endereço de retorno</span>
+			</summary>
+
+			<div class="admin-disclosure__body">
+				<p class="admin-note">
+					O Melhor Envio reúne Correios, Jadlog, Loggi e outras transportadoras numa conta só.
+					Crie um aplicativo no painel do Melhor Envio, cadastre o endereço de retorno abaixo e informe
+					Client ID e Client Secret. Depois clique em <strong>Conectar</strong> e autorize a conta.
+					O token dura 30 dias e é renovado sozinho; sem conexão, o checkout usa a tabela por estado.
+				</p>
+				<p class="admin-note">
+					No aplicativo, o endereço de retorno precisa ser <strong>idêntico</strong> ao mostrado no fim deste bloco
+					(ele sai do <code>APP_URL</code>, o domínio oficial da loja): se divergir — outro domínio, IP da rede ou http no lugar de https —
+					o Melhor Envio recusa a autorização. As credenciais também têm de ser do mesmo ambiente do aplicativo marcado abaixo.
+				</p>
+			</div>
+		</details>
 
 		<div class="admin-frete__regras">
 			<div class="field">
@@ -296,7 +309,7 @@ $melhorEnvioLigado = $modo === 'melhorenvio';
 		</div>
 	</section>
 
-	<p class="admin-frete__salvar">
+	<p class="admin-save admin-save--page">
 		<button class="button" type="submit">Salvar frete</button>
 	</p>
 </form>

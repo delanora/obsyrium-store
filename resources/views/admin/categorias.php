@@ -30,11 +30,23 @@ $link = static fn (int $id): string => '/admin/categorias?' . http_build_query([
 
 $total = 0;
 
+$subcategorias = 0;
+$ocultas = 0;
+
 foreach ($adminCategoriasArvore as $categoria) {
 	$total += count($categoria['products']);
+	$subcategorias += count($categoria['children']);
+
+	if (!$categoria['is_active']) {
+		$ocultas++;
+	}
 
 	foreach ($categoria['children'] as $filha) {
 		$total += count($filha['products']);
+
+		if (!$filha['is_active']) {
+			$ocultas++;
+		}
 	}
 }
 
@@ -84,7 +96,7 @@ $outrasRaizes = array_values(array_filter(
 
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Catálogo</p>
 		<h1 class="admin-head__title">Categorias</h1>
 		<p class="admin-head__text">
 			<?= count($adminCategoriasArvore) ?> categoria<?= count($adminCategoriasArvore) === 1 ? '' : 's' ?>
@@ -98,6 +110,13 @@ $outrasRaizes = array_values(array_filter(
 	</p>
 </header>
 
+<ul class="admin-cats__resumo" aria-label="Resumo do catálogo">
+	<li><strong><?= count($adminCategoriasArvore) ?></strong> principal<?= count($adminCategoriasArvore) === 1 ? '' : 'is' ?></li>
+	<li><strong><?= $subcategorias ?></strong> subcategoria<?= $subcategorias === 1 ? '' : 's' ?></li>
+	<li><strong><?= $total ?></strong> produto<?= $total === 1 ? '' : 's' ?> vinculado<?= $total === 1 ? '' : 's' ?></li>
+	<li><strong><?= $ocultas ?></strong> fora da loja</li>
+</ul>
+
 <?php if ($adminErros !== []): ?>
 	<div class="admin-alert" role="alert">
 		<p class="admin-alert__title">Confira o formulário:</p>
@@ -109,9 +128,13 @@ $outrasRaizes = array_values(array_filter(
 	</div>
 <?php endif; ?>
 
-<section class="admin-cats__form" aria-labelledby="nova-categoria-titulo">
-	<h2 class="admin-product__subtitle" id="nova-categoria-titulo">Nova categoria</h2>
+<details class="admin-disclosure"<?= $adminErros !== [] || $adminValores !== [] || $adminCategoriasArvore === [] ? ' open' : '' ?>>
+	<summary class="admin-disclosure__summary">
+		<span>Nova categoria</span>
+		<span class="admin-disclosure__hint">Principal ou subcategoria de uma existente</span>
+	</summary>
 
+	<div class="admin-disclosure__body">
 	<form class="admin-cats__novo" method="post" action="/admin/categorias">
 		<?= Csrf::field() ?>
 
@@ -141,10 +164,18 @@ $outrasRaizes = array_values(array_filter(
 			<p class="field__hint">Só categorias principais aparecem aqui — subcategoria não pode ter subcategoria.</p>
 		</div>
 	</form>
-</section>
+	</div>
+</details>
 
 <?php if ($adminCategoriasArvore === []): ?>
-	<p class="admin-empty">Nenhuma categoria cadastrada.</p>
+	<?php
+	$vazio = [
+		'titulo' => 'Nenhuma categoria cadastrada',
+		'texto' => 'Comece pelo formulário acima: cada categoria principal pode ter subcategorias e modelos.',
+		'icone' => 'pasta',
+	];
+	require __DIR__ . '/../partials/admin-empty.php';
+	?>
 <?php else: ?>
 	<nav class="admin-tabs" aria-label="Categorias">
 		<?php foreach ($adminCategoriasArvore as $categoria): ?>
@@ -261,7 +292,15 @@ $outrasRaizes = array_values(array_filter(
 			</h2>
 
 			<?php if ($produtos === []): ?>
-				<p class="admin-empty">Nenhum modelo nesta <?= $ehSubcategoria ? 'subcategoria' : 'categoria' ?>.</p>
+				<?php
+				$vazio = [
+					'titulo' => 'Nenhum modelo nesta ' . ($ehSubcategoria ? 'subcategoria' : 'categoria'),
+					'texto' => 'Cadastre o modelo no estoque e marque esta categoria nele.',
+					'acao' => ['rotulo' => 'Novo modelo', 'href' => '/admin/estoque/novo'],
+					'icone' => 'caixa',
+				];
+				require __DIR__ . '/../partials/admin-empty.php';
+				?>
 			<?php else: ?>
 				<div class="admin-table-wrap">
 					<table class="admin-table admin-table--cats">

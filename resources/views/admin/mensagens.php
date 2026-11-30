@@ -54,7 +54,7 @@ $caixaVazia = match ($adminMensagensFiltro) {
 
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Conteúdo</p>
 		<h1 class="admin-head__title">Mensagens</h1>
 		<p class="admin-head__text">As mensagens do formulário de contato e as ideias de estampa da home ficam em abas separadas.</p>
 	</div>
@@ -74,7 +74,16 @@ $caixaVazia = match ($adminMensagensFiltro) {
 </nav>
 
 <?php if ($adminMensagens === []): ?>
-	<p class="admin-empty"><?= $escape($caixaVazia) ?></p>
+	<?php
+	$vazio = [
+		'titulo' => rtrim((string) $caixaVazia, '.'),
+		'texto' => $naLixeira
+			? 'Mensagens na lixeira podem ser restauradas.'
+			: 'Assim que chegar uma mensagem nova, ela aparece nesta lista.',
+		'icone' => 'inbox',
+	];
+	require __DIR__ . '/../partials/admin-empty.php';
+	?>
 <?php else: ?>
 	<div class="admin-table-wrap">
 		<table class="admin-table admin-table--mensagens">

@@ -142,56 +142,222 @@
         atualizar();
     });
 
-    // Fotos: o bloco de envio aceita a imagem arrastada do computador. O arquivo
-    // solto entra no mesmo <input type="file">, então o envio continua sendo o do
-    // formulário — sem um segundo caminho no servidor e sem JavaScript obrigatório.
-    cada(document.querySelectorAll('.admin-upload'), function (bloco) {
-        var campo = bloco.querySelector('input[type="file"]');
+    // Novo modelo: a tela é a própria página do item. O que é derivado — o
+    // valor no pix e o selo de desconto — é calculado enquanto se digita o
+    // preço; o resto são campos de verdade no lugar onde o texto aparece.
+    cada(document.querySelectorAll('[data-pdp]'), function (form) {
+        var preco = form.querySelector('#price');
+        var cheio = form.querySelector('#compare_price');
+        var pix = form.querySelector('[data-pdp-pix]');
+        var selo = form.querySelector('[data-pdp-off]');
 
-        if (!campo || typeof DataTransfer !== 'function') {
+        if (!preco) {
+            return;
+        }
+
+        var dinheiro = new Intl.NumberFormat('pt-BR', {
+            style: 'currency',
+            currency: 'BRL'
+        });
+
+        var numero = function (texto) {
+            var limpo = String(texto || '').replace(/[^\d.,]/g, '');
+
+            if (limpo === '') {
+                return 0;
+            }
+
+            if (limpo.indexOf(',') >= 0) {
+                limpo = limpo.replace(/\./g, '').replace(',', '.');
+            }
+
+            var valor = parseFloat(limpo);
+
+            return isNaN(valor) ? 0 : valor;
+        };
+
+        var atualizar = function () {
+            var valor = numero(preco.value);
+            var de = numero(cheio ? cheio.value : '');
+            var desconto = de > valor && valor > 0 ? Math.round((1 - valor / de) * 100) : 0;
+
+            if (pix) {
+                pix.textContent = dinheiro.format(valor * 0.95);
+            }
+
+            if (selo) {
+                selo.hidden = desconto === 0;
+                selo.textContent = '-' + desconto + '%';
+            }
+        };
+
+        preco.addEventListener('input', atualizar);
+
+        if (cheio) {
+            cheio.addEventListener('input', atualizar);
+        }
+
+        atualizar();
+    });
+
+    // Fotos: moldura de arrastar e clicar, com prévia do que foi escolhido. O
+    // arquivo continua entrando no mesmo <input type="file">, então o envio é o
+    // do formulário — sem um segundo caminho no servidor. O botão só habilita
+    // quando há arquivo; sem JavaScript ele nasce ativo e o `required` do campo
+    // cuida do envio vazio.
+    cada(document.querySelectorAll('[data-upload]'), function (area) {
+        var campo = area.querySelector('input[type="file"]');
+        var previa = area.querySelector('[data-upload-preview]');
+        var contagem = area.querySelector('[data-upload-count]');
+        var enviar = area.querySelector('[data-upload-submit]');
+        var suportaTroca = typeof DataTransfer === 'function';
+        var enderecos = [];
+
+        if (!campo) {
+            return;
+        }
+
+        if (!campo.multiple) {
+            area.classList.add('admin-drop--single');
+        }
+
+        if (enviar) {
+            enviar.disabled = true;
+        }
+
+        var desenhar = function () {
+            var arquivos = Array.prototype.slice.call(campo.files || []);
+
+            cada(enderecos, function (url) {
+                URL.revokeObjectURL(url);
+            });
+
+            enderecos = [];
+
+            if (previa) {
+                previa.innerHTML = '';
+                previa.hidden = arquivos.length === 0;
+            }
+
+            arquivos.forEach(function (arquivo, indice) {
+                if (!previa) {
+                    return;
+                }
+
+                var url = URL.createObjectURL(arquivo);
+                var item = document.createElement('li');
+                item.className = 'admin-drop__file';
+                enderecos.push(url);
+
+                var imagem = document.createElement('img');
+                imagem.src = url;
+                imagem.alt = '';
+                item.appendChild(imagem);
+
+                var nome = document.createElement('span');
+                nome.className = 'admin-drop__file-name';
+                nome.textContent = arquivo.name;
+                item.appendChild(nome);
+
+                if (suportaTroca) {
+                    var tirar = document.createElement('button');
+                    tirar.type = 'button';
+                    tirar.className = 'admin-drop__remove';
+                    tirar.setAttribute('aria-label', 'Remover ' + arquivo.name);
+                    tirar.textContent = '×';
+
+                    tirar.addEventListener('click', function (evento) {
+                        evento.preventDefault();
+                        evento.stopPropagation();
+
+                        var sacola = new DataTransfer();
+
+                        Array.prototype.forEach.call(campo.files, function (outro, posicao) {
+                            if (posicao !== indice) {
+                                sacola.items.add(outro);
+                            }
+                        });
+
+                        campo.files = sacola.files;
+                        desenhar();
+                    });
+
+                    item.appendChild(tirar);
+                }
+
+                previa.appendChild(item);
+            });
+
+            if (contagem) {
+                contagem.hidden = arquivos.length === 0;
+                contagem.textContent = arquivos.length === 1
+                    ? '1 foto escolhida'
+                    : arquivos.length + ' fotos escolhidas';
+            }
+
+            area.classList.toggle('is-filled', arquivos.length > 0);
+
+            if (enviar) {
+                enviar.disabled = arquivos.length === 0;
+            }
+        };
+
+        campo.addEventListener('change', desenhar);
+
+        if (!suportaTroca) {
             return;
         }
 
         var marcar = function (ligado) {
-            bloco.classList.toggle('is-dragover', ligado);
+            area.classList.toggle('is-dragover', ligado);
         };
 
-        bloco.addEventListener('dragover', function (evento) {
+        area.addEventListener('dragover', function (evento) {
             evento.preventDefault();
             marcar(true);
         });
 
-        bloco.addEventListener('dragleave', function (evento) {
-            if (!bloco.contains(evento.relatedTarget)) {
+        area.addEventListener('dragleave', function (evento) {
+            if (!area.contains(evento.relatedTarget)) {
                 marcar(false);
             }
         });
 
-        bloco.addEventListener('drop', function (evento) {
+        // Soltar de novo soma às fotos já escolhidas: quem arrasta duas vezes
+        // espera as duas na lista, não a última apenas.
+        area.addEventListener('drop', function (evento) {
             evento.preventDefault();
             marcar(false);
 
-            var arquivos = Array.prototype.filter.call(evento.dataTransfer.files, function (arquivo) {
+            var aceitos = Array.prototype.filter.call(evento.dataTransfer.files, function (arquivo) {
                 return arquivo.type.indexOf('image/') === 0;
             });
 
-            if (arquivos.length === 0) {
+            if (aceitos.length === 0) {
                 return;
             }
 
             if (!campo.multiple) {
-                arquivos = arquivos.slice(0, 1);
+                aceitos = aceitos.slice(0, 1);
             }
 
             var sacola = new DataTransfer();
 
-            cada(arquivos, function (arquivo) {
+            if (campo.multiple) {
+                cada(campo.files, function (arquivo) {
+                    sacola.items.add(arquivo);
+                });
+            }
+
+            cada(aceitos, function (arquivo) {
                 sacola.items.add(arquivo);
             });
 
             campo.files = sacola.files;
             campo.dispatchEvent(new Event('change', { bubbles: true }));
         });
+
+        desenhar();
     });
 
     // Cor: o próprio campo é o drop down — ao focar, mostra a lista das cores

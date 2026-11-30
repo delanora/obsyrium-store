@@ -26,13 +26,13 @@ $link = static function (array $extra) use ($busca): string {
 };
 ?><header class="admin-head">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Vendas</p>
 		<h1 class="admin-head__title">Clientes</h1>
 		<p class="admin-head__text">Busque por nome ou e-mail. A ficha mostra pedidos, endereços e situação da conta — CPF e telefone aparecem mascarados.</p>
 	</div>
 </header>
 
-<form class="admin-orders__filters" method="get" action="/admin/clientes" role="search">
+<form class="admin-orders__filters admin-orders__filters--simples" method="get" action="/admin/clientes" role="search">
 	<div class="field">
 		<label class="field__label" for="clientes-busca">Buscar</label>
 		<input class="field__input" id="clientes-busca" name="q" type="search" maxlength="80" autocomplete="off" placeholder="Nome ou e-mail" value="<?= $escape($busca) ?>">
@@ -47,10 +47,18 @@ $link = static function (array $extra) use ($busca): string {
 </form>
 
 <?php if ($adminClientes['itens'] === []): ?>
-	<p class="admin-empty"><?= $busca !== '' ? 'Nenhum cliente encontrado com essa busca.' : 'Nenhum cliente cadastrado ainda.' ?></p>
+	<?php
+	$vazio = [
+		'titulo' => $busca !== '' ? 'Nenhum cliente encontrado' : 'Nenhum cliente cadastrado ainda',
+		'texto' => $busca !== '' ? 'Tente outro nome, e-mail ou CPF.' : 'Quem criar conta na loja aparece nesta lista.',
+		'acao' => $busca !== '' ? ['rotulo' => 'Limpar busca', 'href' => '/admin/clientes'] : null,
+		'icone' => $busca !== '' ? 'busca' : 'gente',
+	];
+	require __DIR__ . '/../partials/admin-empty.php';
+	?>
 <?php else: ?>
 	<div class="admin-table-wrap admin-table-wrap--cards">
-		<table class="admin-table">
+		<table class="admin-table admin-table--clientes">
 			<thead>
 				<tr>
 					<th scope="col">Cliente</th>

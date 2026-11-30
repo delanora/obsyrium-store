@@ -22,6 +22,17 @@ $cepLabel = static function (string $cep): string {
 
 $endereco = $adminPedido['address'];
 $podeCancelar = array_key_exists('cancelado', $adminPedido['next_statuses']);
+
+// Etapas do fluxo normal, na ordem em que o pedido passa por elas.
+$etapas = [
+	'aguardando_pagamento' => 'Aguardando pagamento',
+	'pago' => 'Pago',
+	'enviado' => 'Enviado',
+	'entregue' => 'Entregue',
+];
+$chaves = array_keys($etapas);
+$cancelado = $adminPedido['status'] === 'cancelado';
+$posicao = $cancelado ? false : array_search((string) $adminPedido['status'], $chaves, true);
 ?>
 <header class="admin-head">
 	<a class="admin-back" href="/admin/pedidos">← Pedidos</a>
@@ -38,6 +49,23 @@ $podeCancelar = array_key_exists('cancelado', $adminPedido['next_statuses']);
 		<a class="admin-link-button" href="/admin/pedidos/<?= $escape((string) $adminPedido['number']) ?>/separacao" target="_blank" rel="noopener">Lista de separação</a>
 	</p>
 </header>
+
+<?php if ($cancelado): ?>
+	<p class="admin-flow__cancelled">Pedido cancelado — as peças voltaram ao estoque.</p>
+<?php else: ?>
+	<ol class="admin-flow" aria-label="Etapas do pedido">
+		<?php foreach ($etapas as $chave => $rotulo): ?>
+			<?php
+			$indice = array_search($chave, $chaves, true);
+			$estado = $indice === $posicao ? 'atual' : ($posicao !== false && $indice < $posicao ? 'feito' : 'futuro');
+			?>
+			<li class="admin-flow__step admin-flow__step--<?= $estado ?>"<?= $estado === 'atual' ? ' aria-current="step"' : '' ?>>
+				<span class="admin-flow__dot" aria-hidden="true"></span>
+				<span class="admin-flow__label"><?= $escape($rotulo) ?></span>
+			</li>
+		<?php endforeach; ?>
+	</ol>
+<?php endif; ?>
 
 <div class="admin-detail">
 	<section class="admin-panel">
@@ -174,7 +202,7 @@ $podeCancelar = array_key_exists('cancelado', $adminPedido['next_statuses']);
 			<h2 class="admin-panel__title">Cliente</h2>
 			<p class="admin-info">
 				<?= $escape((string) $adminPedido['customer']['name']) ?><br>
-				<span class="admin-info__muted"><?= $escape((string) $adminPedido['customer']['email']) ?></span>
+				<a class="admin-info__muted" href="mailto:<?= $escape((string) $adminPedido['customer']['email']) ?>"><?= $escape((string) $adminPedido['customer']['email']) ?></a>
 			</p>
 		</section>
 

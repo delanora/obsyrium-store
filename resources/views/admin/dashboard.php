@@ -100,10 +100,47 @@ $linha = implode(' ', array_map(static fn (array $p): string => $p['x'] . ',' . 
 $area = sprintf('30,170 %s 570,170', $linha);
 ?>
 <header class="admin-head">
-	<p class="admin-head__eyebrow">Painel</p>
+	<p class="admin-head__eyebrow">Visão geral</p>
 	<h1 class="admin-head__title">Dashboard</h1>
 	<p class="admin-head__text">Vendas dos últimos seis meses, peças e clientes. Só entra na conta o pedido pago, enviado ou entregue — aguardando pagamento e cancelado ficam fora.</p>
 </header>
+
+<section class="admin-quick" aria-label="Ações rápidas">
+	<a class="admin-quick__item" href="/admin/estoque/novo">
+		<span class="admin-quick__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></span>
+		<span class="admin-quick__text">
+			<span class="admin-quick__label">Novo modelo</span>
+			<span class="admin-quick__note">Cadastrar camiseta</span>
+		</span>
+	</a>
+
+	<a class="admin-quick__item" href="/admin/pedidos">
+		<span class="admin-quick__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5"/><path d="M12 12v9"/></svg></span>
+		<span class="admin-quick__text">
+			<span class="admin-quick__label">Pedidos</span>
+			<span class="admin-quick__note">Ver e separar</span>
+		</span>
+	</a>
+
+	<a class="admin-quick__item" href="/admin/estoque">
+		<span class="admin-quick__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8.5 4.5L12 12 3.5 7.5 12 3Z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/></svg></span>
+		<span class="admin-quick__text">
+			<span class="admin-quick__label">Estoque</span>
+			<span class="admin-quick__note">Ajustar saldo</span>
+		</span>
+	</a>
+
+	<a class="admin-quick__item" href="/admin/mensagens">
+		<span class="admin-quick__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.5 6 5h12l2.5 7.5V20h-17z"/><path d="M3.5 12.5h4l1.5 2.5h6l1.5-2.5h4"/></svg></span>
+		<span class="admin-quick__text">
+			<span class="admin-quick__label">Mensagens</span>
+			<span class="admin-quick__note">Caixa de entrada</span>
+		</span>
+		<?php if ($adminMensagensNaoLidas > 0): ?>
+			<span class="admin-quick__count"><?= $adminMensagensNaoLidas ?></span>
+		<?php endif; ?>
+	</a>
+</section>
 
 <section class="admin-stats" aria-label="Números da loja">
 	<article class="admin-stat">

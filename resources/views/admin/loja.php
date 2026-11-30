@@ -34,7 +34,7 @@ $campo = static function (string $nome) use ($valores, $loja): string {
 
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Loja</p>
+		<p class="admin-head__eyebrow">Operação</p>
 		<h1 class="admin-head__title">Dados da loja</h1>
 		<p class="admin-head__text">
 			Razão social, documento e endereço do remetente, usados na etiqueta de envio.

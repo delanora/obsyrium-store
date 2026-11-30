@@ -72,7 +72,7 @@ if ((int) $adminPedidos['paginas'] <= 7) {
 ?>
 <header class="admin-head">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Vendas</p>
 		<h1 class="admin-head__title">Pedidos</h1>
 		<p class="admin-head__text">Busque por número, cliente ou e-mail e filtre por período e situação. Abra um pedido para mudar a situação — cancelar devolve as peças ao estoque.</p>
 	</div>
@@ -116,7 +116,15 @@ if ((int) $adminPedidos['paginas'] <= 7) {
 </nav>
 
 <?php if ($adminPedidos['itens'] === []): ?>
-	<p class="admin-empty"><?= $comFiltro ? 'Nenhum pedido encontrado com esses filtros.' : 'Nenhum pedido ainda.' ?></p>
+	<?php
+	$vazio = [
+		'titulo' => $comFiltro ? 'Nenhum pedido com esses filtros' : 'Nenhum pedido ainda',
+		'texto' => $comFiltro ? 'Tire um filtro ou amplie o período para ver mais pedidos.' : 'Assim que a primeira compra for feita, o pedido aparece aqui.',
+		'acao' => $comFiltro ? ['rotulo' => 'Limpar filtros', 'href' => '/admin/pedidos'] : null,
+		'icone' => $comFiltro ? 'busca' : 'caixa',
+	];
+	require __DIR__ . '/../partials/admin-empty.php';
+	?>
 <?php else: ?>
 	<div class="admin-table-wrap admin-table-wrap--cards">
 		<table class="admin-table admin-table--pedidos">

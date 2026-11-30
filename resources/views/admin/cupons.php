@@ -36,7 +36,7 @@ $dataCurta = static function (?string $data): string {
 
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Loja</p>
+		<p class="admin-head__eyebrow">Vendas</p>
 		<h1 class="admin-head__title">Cupons</h1>
 		<p class="admin-head__text">Códigos de desconto do checkout, com regra de uso e situação.</p>
 	</div>
@@ -46,7 +46,14 @@ $dataCurta = static function (?string $data): string {
 	<h2 class="admin-panel__title" id="cupons-lista">Cupons cadastrados</h2>
 
 	<?php if ($adminCupons === []): ?>
-		<p class="admin-note">Nenhum cupom ainda. O primeiro sai do formulário abaixo.</p>
+		<?php
+		$vazio = [
+			'titulo' => 'Nenhum cupom cadastrado',
+			'texto' => 'O primeiro código sai do formulário logo abaixo.',
+			'icone' => 'caixa',
+		];
+		require __DIR__ . '/../partials/admin-empty.php';
+		?>
 	<?php else: ?>
 		<div class="admin-table-wrap">
 			<table class="admin-table">

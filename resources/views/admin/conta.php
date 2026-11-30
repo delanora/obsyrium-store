@@ -26,7 +26,7 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Conta</p>
 		<h1 class="admin-head__title">Minha conta</h1>
 		<p class="admin-head__text">Seus dados de acesso e a troca da senha do painel.</p>
 	</div>
@@ -46,22 +46,22 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 <section class="admin-panel" aria-labelledby="conta-dados">
 	<h2 class="admin-panel__title" id="conta-dados">Acesso</h2>
 
-	<div class="admin-frete__regras">
-		<div class="field">
-			<p class="field__label">Nome</p>
-			<p class="admin-note"><?= $escape((string) ($adminAtual['name'] ?? '')) ?></p>
+	<dl class="admin-pairs">
+		<div class="admin-pairs__row">
+			<dt>Nome</dt>
+			<dd><?= $escape((string) ($adminAtual['name'] ?? '')) ?></dd>
 		</div>
 
-		<div class="field">
-			<p class="field__label">E-mail</p>
-			<p class="admin-note"><?= $escape((string) ($adminAtual['email'] ?? '')) ?></p>
+		<div class="admin-pairs__row">
+			<dt>E-mail</dt>
+			<dd><?= $escape((string) ($adminAtual['email'] ?? '')) ?></dd>
 		</div>
 
-		<div class="field">
-			<p class="field__label">Papel</p>
-			<p class="admin-note"><?= $escape(AdminRole::label((string) ($adminAtual['role'] ?? AdminRole::ADMIN))) ?></p>
+		<div class="admin-pairs__row">
+			<dt>Papel</dt>
+			<dd><?= $escape(AdminRole::label((string) ($adminAtual['role'] ?? AdminRole::ADMIN))) ?></dd>
 		</div>
-	</div>
+	</dl>
 
 	<p class="admin-note">
 		O papel e o acesso da equipe são alterados em <a href="/admin/equipe">Equipe</a>.

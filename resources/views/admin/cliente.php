@@ -20,12 +20,16 @@ $data = static fn (string $valor): string => $valor !== '' ? date('d/m/Y', strto
 
 $podeGerir = AdminRole::allows((string) ($adminAtual['role'] ?? AdminRole::ADMIN), 'clientes.gerir');
 $excluida = $adminCliente['deleted_at'] !== null;
-?><header class="admin-head">
+?><header class="admin-head admin-head--row">
 	<div>
 		<p class="admin-head__eyebrow"><a class="admin-crumb" href="/admin/clientes">Clientes</a></p>
 		<h1 class="admin-head__title"><?= $escape((string) $adminCliente['name']) ?></h1>
 		<p class="admin-head__text"><?= $escape((string) $adminCliente['email']) ?></p>
 	</div>
+
+	<p class="admin-head__actions">
+		<a class="admin-link-button" href="mailto:<?= $escape((string) $adminCliente['email']) ?>">Enviar e-mail</a>
+	</p>
 </header>
 
 <section class="admin-stats" aria-label="Resumo do cliente">
@@ -50,20 +54,20 @@ $excluida = $adminCliente['deleted_at'] !== null;
 <section class="admin-panel">
 	<h2 class="admin-panel__title">Contato</h2>
 
-	<dl class="admin-detail">
-		<div class="admin-detail__row">
+	<dl class="admin-pairs">
+		<div class="admin-pairs__row">
 			<dt>E-mail</dt>
 			<dd><?= $escape((string) $adminCliente['email']) ?></dd>
 		</div>
-		<div class="admin-detail__row">
+		<div class="admin-pairs__row">
 			<dt>CPF</dt>
 			<dd><?= $adminCliente['cpf'] !== '' ? $escape((string) $adminCliente['cpf']) : '—' ?></dd>
 		</div>
-		<div class="admin-detail__row">
+		<div class="admin-pairs__row">
 			<dt>Telefone</dt>
 			<dd><?= $adminCliente['phone'] !== '' ? $escape((string) $adminCliente['phone']) : '—' ?></dd>
 		</div>
-		<div class="admin-detail__row">
+		<div class="admin-pairs__row">
 			<dt>Situação</dt>
 			<dd>
 				<?php if ($excluida): ?>
@@ -95,7 +99,14 @@ $excluida = $adminCliente['deleted_at'] !== null;
 	<h2 class="admin-panel__title">Endereços</h2>
 
 	<?php if ($adminCliente['addresses'] === []): ?>
-		<p class="admin-empty">Nenhum endereço cadastrado.</p>
+		<?php
+		$vazio = [
+			'titulo' => 'Nenhum endereço cadastrado',
+			'texto' => 'O cliente cadastra o endereço na própria conta, na hora do checkout.',
+			'icone' => 'caixa',
+		];
+		require __DIR__ . '/../partials/admin-empty.php';
+		?>
 	<?php else: ?>
 		<ul class="admin-items">
 			<?php foreach ($adminCliente['addresses'] as $endereco): ?>
@@ -117,7 +128,14 @@ $excluida = $adminCliente['deleted_at'] !== null;
 	<h2 class="admin-panel__title">Pedidos</h2>
 
 	<?php if ($adminCliente['orders'] === []): ?>
-		<p class="admin-empty">Este cliente ainda não comprou.</p>
+		<?php
+		$vazio = [
+			'titulo' => 'Este cliente ainda não comprou',
+			'texto' => 'Quando o primeiro pedido for feito, ele aparece aqui com situação e total.',
+			'icone' => 'caixa',
+		];
+		require __DIR__ . '/../partials/admin-empty.php';
+		?>
 	<?php else: ?>
 		<div class="admin-table-wrap">
 			<table class="admin-table">

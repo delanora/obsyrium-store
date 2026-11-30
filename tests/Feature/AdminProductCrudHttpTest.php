@@ -50,6 +50,11 @@ final class AdminProductCrudHttpTest extends HttpTestCase
     {
         $painel = $this->page('/admin/estoque/novo', $this->adminCookie);
 
+        // A tela é a própria página do item: campos no lugar do texto da loja.
+        $this->assertStringContainsString('data-pdp', $painel['body']);
+        $this->assertStringContainsString('admin-pdp__title', $painel['body']);
+        $this->assertStringContainsString('data-upload', $painel['body']);
+
         $resposta = $this->request('POST', '/admin/estoque/novo', array_merge($this->formulario(), [
             'sizes' => ['P', 'M'],
             'initial_stock' => '7',

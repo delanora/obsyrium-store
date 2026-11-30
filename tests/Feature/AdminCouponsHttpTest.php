@@ -31,7 +31,7 @@ final class AdminCouponsHttpTest extends HttpTestCase
 
         $this->assertStringContainsString('Cupons', $pagina['body']);
         $this->assertStringContainsString('Novo cupom', $pagina['body']);
-        $this->assertStringContainsString('Nenhum cupom ainda', $pagina['body']);
+        $this->assertStringContainsString('Nenhum cupom cadastrado', $pagina['body']);
     }
 
     public function testCreateStoresTheCouponAndAuditsIt(): void

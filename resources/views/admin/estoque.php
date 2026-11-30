@@ -76,7 +76,7 @@ $voltar = ['aba' => $aba, 'ordem' => $ordem, 'direcao' => $direcao, 'pagina' => 
 ?>
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Catálogo</p>
 		<h1 class="admin-head__title">Estoque</h1>
 		<p class="admin-head__text">Digite o saldo e salve. A lixeira tira o modelo de linha; o carrinho na aba fora de linha devolve ele à loja.</p>
 	</div>
@@ -98,9 +98,17 @@ $voltar = ['aba' => $aba, 'ordem' => $ordem, 'direcao' => $direcao, 'pagina' => 
 </nav>
 
 <?php if ($adminEstoque['itens'] === []): ?>
-	<p class="admin-empty">
-		<?= $aba === 'fora' ? 'Nenhum produto fora de linha.' : 'Nenhuma variação nesta situação.' ?>
-	</p>
+	<?php
+	$vazio = [
+		'titulo' => $aba === 'fora' ? 'Nenhum produto fora de linha' : 'Nenhuma variação nesta situação',
+		'texto' => $aba === 'fora'
+			? 'O que você tira de linha fica aqui, fora da loja, e pode voltar quando quiser.'
+			: 'Troque a aba de situação ou cadastre um modelo novo.',
+		'acao' => $aba === 'fora' ? null : ['rotulo' => 'Novo modelo', 'href' => '/admin/estoque/novo'],
+		'icone' => 'caixa',
+	];
+	require __DIR__ . '/../partials/admin-empty.php';
+	?>
 <?php else: ?>
 	<div class="admin-table-wrap admin-table-wrap--cards">
 		<table class="admin-table admin-table--estoque">
@@ -117,7 +125,7 @@ $voltar = ['aba' => $aba, 'ordem' => $ordem, 'direcao' => $direcao, 'pagina' => 
 						'disponivel' => 'Disponível',
 					] as $chave => $rotulo): ?>
 						<?php $info = $coluna($chave); ?>
-						<th scope="col" aria-sort="<?= $info['aria'] ?>">
+						<th scope="col"<?= in_array($chave, ['sku', 'reservado'], true) ? ' class="admin-table__optional"' : '' ?> aria-sort="<?= $info['aria'] ?>">
 							<a class="admin-sort" href="<?= $escape($info['url']) ?>">
 								<?= $escape($rotulo) ?> <span class="admin-sort__sinal" aria-hidden="true"><?= $info['sinal'] ?></span>
 							</a>
@@ -148,7 +156,7 @@ $voltar = ['aba' => $aba, 'ordem' => $ordem, 'direcao' => $direcao, 'pagina' => 
 							</span>
 						</td>
 						<td class="admin-table__muted"><?= $escape((string) $linha['size']) ?></td>
-						<td class="admin-table__muted admin-table__sku"><?= $escape((string) $linha['sku']) ?></td>
+						<td class="admin-table__muted admin-table__sku admin-table__optional"><?= $escape((string) $linha['sku']) ?></td>
 						<td class="admin-table__money"><?= $escape((string) $linha['price']) ?></td>
 						<td class="admin-table__money">
 							<?= $escape((string) $linha['promo']) ?>
@@ -156,7 +164,7 @@ $voltar = ['aba' => $aba, 'ordem' => $ordem, 'direcao' => $direcao, 'pagina' => 
 								<span class="admin-table__off">-<?= (int) $linha['discount'] ?>%</span>
 							<?php endif; ?>
 						</td>
-						<td class="admin-table__muted"><?= (int) $linha['reserved'] ?></td>
+						<td class="admin-table__muted admin-table__optional"><?= (int) $linha['reserved'] ?></td>
 
 						<td>
 							<form class="stock-form" method="post" action="/admin/estoque/saldo">

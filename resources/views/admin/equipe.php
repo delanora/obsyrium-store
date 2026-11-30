@@ -26,7 +26,7 @@ $meuId = (int) ($adminAtual['id'] ?? 0);
 $data = static fn (string $valor): string => $valor !== '' ? date('d/m/Y H:i', strtotime($valor)) : '—';
 ?><header class="admin-head">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Operação</p>
 		<h1 class="admin-head__title">Equipe</h1>
 		<p class="admin-head__text">Administrador abre tudo. Operador cuida de pedidos, estoque, mensagens e da leitura de clientes.</p>
 	</div>
@@ -36,12 +36,12 @@ $data = static fn (string $valor): string => $valor !== '' ? date('d/m/Y H:i', s
 	<h2 class="admin-panel__title">Quem tem acesso</h2>
 
 	<div class="admin-table-wrap admin-table-wrap--cards">
-		<table class="admin-table">
+		<table class="admin-table admin-table--equipe">
 			<thead>
 				<tr>
 					<th scope="col">Pessoa</th>
-					<th scope="col">Papel</th>
-					<th scope="col">Último acesso</th>
+					<th scope="col" class="admin-table__only-wide">Papel</th>
+					<th scope="col" class="admin-table__only-wide">Último acesso</th>
 					<th scope="col">Situação</th>
 					<th scope="col"><span class="admin-visually-hidden">Ações</span></th>
 				</tr>
@@ -54,10 +54,10 @@ $data = static fn (string $valor): string => $valor !== '' ? date('d/m/Y H:i', s
 							<?= $escape((string) $membro['name']) ?><?= (int) $membro['id'] === $meuId ? ' (você)' : '' ?>
 							<span class="admin-table__meta"><?= $escape((string) $membro['email']) ?></span>
 						</td>
-						<td class="admin-table__muted"><?= $escape(AdminRole::label((string) $membro['role'])) ?></td>
-						<td class="admin-table__muted"><?= $escape($data((string) ($membro['last_login_at'] ?? ''))) ?></td>
+						<td class="admin-table__muted admin-table__only-wide"><?= $escape(AdminRole::label((string) $membro['role'])) ?></td>
+						<td class="admin-table__muted admin-table__only-wide"><?= $escape($data((string) ($membro['last_login_at'] ?? ''))) ?></td>
 						<td class="admin-table__muted"><?= $membro['is_active'] ? 'Ativo' : 'Desativado' ?></td>
-						<td>
+						<td class="admin-team__acoes">
 							<?php if ((int) $membro['id'] !== $meuId): ?>
 								<form class="admin-actions" method="post" action="/admin/equipe/<?= (int) $membro['id'] ?>/papel">
 									<?= Csrf::field() ?>

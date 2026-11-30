@@ -33,7 +33,7 @@ foreach ($adminMedidas as $medida) {
 
 <header class="admin-head admin-head--row">
 	<div>
-		<p class="admin-head__eyebrow">Conteúdo</p>
+		<p class="admin-head__eyebrow">Catálogo</p>
 		<h1 class="admin-head__title">Guia de medidas</h1>
 		<p class="admin-head__text">
 			Largura e comprimento de cada tamanho, em centímetros.

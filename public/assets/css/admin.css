@@ -16,7 +16,6 @@
     display: grid;
     grid-template-areas:
         "bar"
-        "side"
         "main";
     grid-template-columns: minmax(0, 1fr);
     min-height: 100vh;
@@ -74,79 +73,215 @@
     color: var(--color-accent);
 }
 
-/* Navegação lateral */
+/* Navegação: gaveta no celular, lateral no desktop.
+   O botão "Menu" marca o checkbox escondido e a gaveta desliza. */
+
+.admin-menu__toggle {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.admin-menu__button {
+    display: inline-flex;
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.admin-menu__button:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+}
+
+.admin-menu__button svg {
+    inline-size: 1.1rem;
+    block-size: 1.1rem;
+}
+
+.admin-menu__toggle:focus-visible ~ .admin-bar .admin-menu__button {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+.admin-menu__backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background-color: rgb(0 0 0 / 62%);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+
+.admin-menu__toggle:checked ~ .admin-menu__backdrop {
+    opacity: 1;
+    visibility: visible;
+}
 
 .admin-side {
-    grid-area: side;
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 41;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    inline-size: min(19rem, 86vw);
+    padding: var(--space-4);
+    border-right: 1px solid var(--color-border);
+    background-color: var(--color-bg-alt);
+    overflow-y: auto;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0.2s ease;
+}
+
+.admin-menu__toggle:checked ~ .admin-side {
+    transform: none;
+    visibility: visible;
+}
+
+/* Com a gaveta aberta o conteúdo de trás não rola. */
+body:has(.admin-menu__toggle:checked) {
+    overflow: hidden;
+}
+
+.admin-side__head {
     display: flex;
     gap: var(--space-3);
     align-items: center;
     justify-content: space-between;
-    padding: var(--space-2) var(--space-4);
-    border-bottom: 1px solid var(--color-border);
 }
 
-/* A faixa de abas rola de lado no celular sem a barra de rolagem à vista. */
+.admin-side__title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--font-size-sm);
+    letter-spacing: var(--letter-spacing-caps);
+    text-transform: uppercase;
+}
+
+.admin-side__close {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+    cursor: pointer;
+}
+
+.admin-side__close span {
+    font-size: 1rem;
+    line-height: 1;
+}
+
 .admin-nav {
     display: flex;
-    flex: 1;
-    gap: var(--space-2);
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-direction: column;
+    gap: var(--space-4);
 }
 
-.admin-nav::-webkit-scrollbar {
-    display: none;
+.admin-nav__group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.admin-nav__label {
+    margin: 0 0 var(--space-1);
+    padding: 0 var(--space-3);
+    color: var(--color-text-subtle);
+    font-size: 0.62rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
 }
 
 .admin-nav__link {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
     padding: var(--space-2) var(--space-3);
-    border-bottom: 2px solid transparent;
+    border-radius: var(--radius-sm);
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
-    letter-spacing: var(--letter-spacing-wide);
+    font-size: var(--font-size-sm);
     text-decoration: none;
-    text-transform: uppercase;
-    white-space: nowrap;
+}
+
+.admin-nav__icon {
+    flex-shrink: 0;
+    inline-size: 1.05rem;
+    block-size: 1.05rem;
+    opacity: 0.75;
+}
+
+.admin-nav__text {
+    flex: 1;
+    min-width: 0;
 }
 
 .admin-nav__link:hover {
+    background-color: var(--color-surface-raised);
     color: var(--color-text);
 }
 
-/* Contador de mensagens não lidas, ao lado da aba. */
+.admin-nav__link[aria-current="page"] {
+    background-color: var(--color-accent-soft);
+    box-shadow: inset 2px 0 0 var(--color-accent);
+    color: var(--color-accent);
+}
+
+.admin-nav__link[aria-current="page"] .admin-nav__icon {
+    opacity: 1;
+}
+
+/* Contador de mensagens não lidas, ao lado do item. */
 
 .admin-nav__count {
-    display: inline-block;
-    margin-left: var(--space-2);
+    margin-left: auto;
     padding: 0 var(--space-2);
     border-radius: var(--radius-pill);
     background-color: var(--color-accent);
     color: var(--color-accent-contrast);
     font-size: 0.65rem;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0;
     line-height: 1.5;
-    vertical-align: 0.1em;
-}
-
-.admin-nav__link[aria-current="page"] {
-    border-bottom-color: var(--color-accent);
-    color: var(--color-accent);
 }
 
 .admin-side__shop {
-    flex-shrink: 0;
+    display: inline-flex;
+    gap: var(--space-2);
+    align-items: center;
+    align-self: flex-start;
+    margin-top: auto;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
     color: var(--color-text-subtle);
     font-size: var(--font-size-xs);
     letter-spacing: var(--letter-spacing-wide);
     text-decoration: none;
     text-transform: uppercase;
-    white-space: nowrap;
+}
+
+.admin-side__shop svg {
+    inline-size: 0.85rem;
+    block-size: 0.85rem;
 }
 
 .admin-side__shop:hover {
+    border-color: var(--color-accent);
     color: var(--color-accent);
 }
 
@@ -190,6 +325,45 @@
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
     line-height: var(--line-height-base);
+}
+
+/* O botão de salvar acompanha a rolagem no editor do produto: o formulário é
+   longo e o "Salvar" fica sempre à vista. */
+.admin-save {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    gap: var(--space-2);
+    justify-content: flex-end;
+    margin: 0;
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--color-border-strong);
+    background-color: color-mix(in srgb, var(--color-surface) 94%, transparent);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 -14px 26px rgb(0 0 0 / 45%);
+}
+
+/* No celular a barra fixa cobria o começo do painel seguinte; ela volta para o
+   fim do formulário, que é onde o dedo chega depois de rolar. */
+@media (max-width: 55.99rem) {
+    .admin-save {
+        position: static;
+        box-shadow: none;
+        background-color: var(--color-surface);
+        backdrop-filter: none;
+    }
+}
+
+/* No painel o rótulo e a ajuda dos formulários ficam um tom mais claros: são
+   lidos o tempo todo e a versão da loja é discreta demais para uso interno. */
+.admin-main .field__label {
+    color: var(--color-text-muted);
+}
+
+.admin-main .field__hint {
+    color: var(--color-text-muted);
+    opacity: 0.85;
 }
 
 .admin-back {
@@ -248,6 +422,71 @@
     margin: 0;
     color: var(--color-text-subtle);
     font-size: var(--font-size-xs);
+}
+
+/* Atalhos do dashboard: as tarefas do dia a um clique do painel. */
+
+.admin-quick {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: var(--space-3);
+}
+
+.admin-quick__item {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+.admin-quick__item:hover {
+    border-color: var(--color-accent);
+    background-color: var(--color-surface-raised);
+}
+
+.admin-quick__icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent);
+}
+
+.admin-quick__icon svg {
+    inline-size: 1.1rem;
+    block-size: 1.1rem;
+}
+
+.admin-quick__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.admin-quick__label {
+    font-size: var(--font-size-sm);
+}
+
+.admin-quick__note {
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-xs);
+}
+
+.admin-quick__count {
+    margin-left: auto;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background-color: var(--color-accent);
+    color: var(--color-accent-contrast);
+    font-size: 0.65rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
 }
 
 /* Gráficos */
@@ -517,8 +756,12 @@
 }
 
 .admin-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     padding: var(--space-3) var(--space-4);
     border-bottom: 1px solid var(--color-border);
+    background-color: var(--color-surface);
     color: var(--color-text-subtle);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);
@@ -536,6 +779,10 @@
 
 .admin-table tbody tr:last-child td {
     border-bottom: 0;
+}
+
+.admin-table tbody tr:nth-child(even) {
+    background-color: rgb(255 255 255 / 2%);
 }
 
 .admin-table tbody tr:hover {
@@ -589,14 +836,47 @@
 }
 
 .admin-empty {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: center;
     margin: 0;
-    padding: var(--space-6);
-    border: 1px solid var(--color-border);
+    padding: var(--space-8) var(--space-4);
+    border: 1px dashed var(--color-border-strong);
     border-radius: var(--radius-md);
     background-color: var(--color-surface);
+    text-align: center;
+}
+
+.admin-empty__icon {
+    display: inline-flex;
+    padding: var(--space-3);
+    border-radius: 50%;
+    background-color: var(--color-bg-alt);
+    color: var(--color-text-subtle);
+}
+
+.admin-empty__icon svg {
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+}
+
+.admin-empty__title {
+    margin: 0;
+    color: var(--color-text);
+    font-size: var(--font-size-base);
+}
+
+.admin-empty__text {
+    max-width: 38rem;
+    margin: 0;
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
-    text-align: center;
+    line-height: var(--line-height-base);
+}
+
+.admin-empty__action {
+    margin-top: var(--space-2);
 }
 
 /* Selos de situação */
@@ -917,7 +1197,7 @@
         grid-template-areas:
             "bar bar"
             "side main";
-        grid-template-columns: 13rem minmax(0, 1fr);
+        grid-template-columns: 15rem minmax(0, 1fr);
         grid-template-rows: auto 1fr;
     }
 
@@ -925,33 +1205,30 @@
         padding-inline: var(--space-5);
     }
 
+    .admin-menu__button,
+    .admin-menu__backdrop,
+    .admin-side__head {
+        display: none;
+    }
+
+    /* No desktop a gaveta volta a ser a coluna fixa da esquerda. */
     .admin-side {
-        flex-direction: column;
+        position: static;
+        inset: auto;
         gap: var(--space-5);
-        align-items: flex-start;
-        justify-content: flex-start;
-        padding: var(--space-5) var(--space-4);
+        inline-size: auto;
+        padding: var(--space-5) var(--space-3);
         border-right: 1px solid var(--color-border);
         border-bottom: 0;
+        background-color: transparent;
+        overflow: visible;
+        transform: none;
+        visibility: visible;
+        transition: none;
     }
 
     .admin-nav {
-        flex-direction: column;
-        gap: var(--space-1);
-        overflow: visible;
         width: 100%;
-    }
-
-    .admin-nav__link {
-        padding: var(--space-2) var(--space-3);
-        border-bottom: 0;
-        border-left: 2px solid transparent;
-    }
-
-    .admin-nav__link[aria-current="page"] {
-        border-left-color: var(--color-accent);
-        border-bottom-color: transparent;
-        background-color: var(--color-accent-soft);
     }
 
     .admin-main {
@@ -1093,6 +1370,14 @@
 
 .admin-tabs::-webkit-scrollbar {
     display: none;
+}
+
+/* Com espaço, as abas quebram de linha em vez de ficarem cortadas na borda. */
+@media (min-width: 56rem) {
+    .admin-tabs {
+        flex-wrap: wrap;
+        overflow: visible;
+    }
 }
 
 .admin-tab {
@@ -1427,31 +1712,14 @@
     line-height: var(--line-height-snug);
 }
 
-.admin-product {
-    display: grid;
-    grid-template-columns: minmax(0, 21rem) minmax(0, 1fr);
-    gap: var(--space-4);
-    align-items: start;
-}
-
-.admin-product__gallery,
+/* O envio de foto do topo da página inicial usa o mesmo cartão do painel. */
 .admin-product__form {
     display: grid;
-    gap: var(--space-3);
+    gap: var(--space-4);
     padding: var(--space-4);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
     background-color: var(--color-surface);
-}
-
-.admin-product__form {
-    gap: var(--space-4);
-}
-
-.admin-product__form fieldset {
-    margin: 0;
-    padding: 0;
-    border: 0;
 }
 
 .admin-product__subtitle {
@@ -1496,12 +1764,6 @@
     margin-left: var(--space-2);
     color: var(--color-text-subtle);
     text-decoration: line-through;
-}
-
-.admin-product__variants {
-    display: grid;
-    gap: var(--space-2);
-    margin-top: var(--space-4);
 }
 
 /* Cada foto é um card: miniatura, ordem, apagar e a descrição editável. */
@@ -1600,34 +1862,6 @@
     justify-self: start;
 }
 
-.admin-upload {
-    display: grid;
-    gap: var(--space-2);
-    padding-top: var(--space-3);
-    border-top: 1px dashed var(--color-border);
-}
-
-/* Área de soltar: a imagem arrastada é aceita no bloco inteiro. */
-.admin-upload.is-dragover {
-    border-radius: var(--radius-sm);
-    background-color: var(--color-accent-soft);
-    outline: 1px dashed var(--color-accent);
-    outline-offset: var(--space-1);
-}
-
-.admin-upload__input {
-    width: 100%;
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-}
-
-.admin-upload .button {
-    justify-self: start;
-    min-height: 2.5rem;
-    padding: var(--space-2) var(--space-4);
-    font-size: var(--font-size-xs);
-}
-
 .admin-field-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1694,10 +1928,6 @@
 }
 
 @media (max-width: 60em) {
-    .admin-product {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
     .admin-field-row {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -2297,29 +2527,12 @@
         white-space: nowrap;
     }
 
-    .admin-side {
-        flex-wrap: wrap;
-        gap: var(--space-1) var(--space-3);
-        padding: var(--space-2) var(--space-4);
+    .admin-menu__button span {
+        display: none;
     }
 
-    /* A navegação quebra em duas linhas em vez de cortar o último item. */
-    .admin-nav {
-        flex: 1 1 100%;
-        flex-wrap: wrap;
-        gap: 0 var(--space-1);
-        overflow: visible;
-    }
-
-    .admin-nav__link {
-        padding: var(--space-2) var(--space-2);
-        font-size: 0.7rem;
-        letter-spacing: 0.06em;
-    }
-
-    .admin-side__shop {
-        margin-left: auto;
-        font-size: 0.65rem;
+    .admin-menu__button {
+        padding: var(--space-2);
     }
 
     .admin-main {
@@ -2566,20 +2779,6 @@
         padding-right: var(--space-3);
     }
 
-    .admin-product__variants .admin-table th,
-    .admin-product__variants .admin-table td {
-        padding-inline: var(--space-2);
-    }
-
-    .admin-product__variants .admin-table th:first-child,
-    .admin-product__variants .admin-table td:first-child {
-        padding-left: var(--space-3);
-    }
-
-    .admin-product__variants .admin-table th:nth-child(2),
-    .admin-product__variants .admin-table td:nth-child(2) {
-        display: none;
-    }
 }
 
 /* ============ Contato: canais e mensagens ============ */
@@ -2588,16 +2787,24 @@
     display: grid;
     gap: var(--space-4);
     max-width: 32rem;
-    padding: var(--space-5);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    background-color: var(--color-surface);
 }
 
 .admin-contact__actions {
     margin: 0;
     display: flex;
     justify-content: flex-start;
+}
+
+/* Os dois canais cabem lado a lado; assim o painel não fica com metade vazia. */
+@media (min-width: 56rem) {
+    .admin-contact__form {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        max-width: 56rem;
+    }
+
+    .admin-contact__actions {
+        grid-column: 1 / -1;
+    }
 }
 
 .admin-contact__date {
@@ -2696,7 +2903,7 @@ a.admin-message__meta:hover {
 
 .admin-hero__cards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
     gap: var(--space-4);
     margin: 0;
     padding: 0;
@@ -3051,7 +3258,7 @@ a.admin-message__meta:hover {
 
 @media (max-width: 40em) {
     .admin-hero__cards {
-        grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
     }
 
     .admin-preview {
@@ -3367,4 +3574,1233 @@ a.admin-message__meta:hover {
     background-color: var(--color-bg);
     font-size: var(--font-size-xs);
     word-break: break-all;
+}
+
+/* ============ Leitura das fichas ============ */
+
+/* Par rótulo/valor das fichas de cliente e conta: uma linha por dado, com o
+   rótulo pequeno à esquerda e o valor à direita. */
+.admin-pairs {
+    display: grid;
+    gap: 0;
+    margin: 0;
+}
+
+.admin-pairs__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+    align-items: baseline;
+    justify-content: space-between;
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.admin-pairs__row:last-child {
+    border-bottom: 0;
+}
+
+.admin-pairs dt {
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-xs);
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+}
+
+.admin-pairs dd {
+    margin: 0;
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+/* Etapas do pedido: o caminho até a entrega, com a etapa atual destacada. */
+.admin-flow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.admin-flow__step {
+    display: flex;
+    flex: 1 1 9rem;
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-xs);
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+}
+
+.admin-flow__dot {
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border-radius: 50%;
+    background-color: var(--color-border-strong);
+}
+
+.admin-flow__step--feito {
+    color: var(--color-text-muted);
+}
+
+.admin-flow__step--feito .admin-flow__dot {
+    background-color: var(--color-success);
+}
+
+.admin-flow__step--atual {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent);
+}
+
+.admin-flow__step--atual .admin-flow__dot {
+    background-color: var(--color-accent);
+}
+
+.admin-flow__cancelled {
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid rgb(224 87 74 / 45%);
+    border-radius: var(--radius-sm);
+    background-color: rgb(224 87 74 / 8%);
+    color: var(--color-danger);
+    font-size: var(--font-size-sm);
+}
+
+/* Nota em estrelas da avaliação. */
+.admin-stars {
+    color: var(--color-accent);
+    letter-spacing: 0.12em;
+    white-space: nowrap;
+}
+
+.admin-stars__off {
+    color: var(--color-border-strong);
+}
+
+.admin-status--avaliacao-pendente {
+    border-color: rgb(217 162 74 / 45%);
+    color: var(--color-warning);
+}
+
+.admin-status--avaliacao-aprovado {
+    border-color: rgb(98 181 122 / 45%);
+    color: var(--color-success);
+}
+
+.admin-status--avaliacao-recusado {
+    border-color: rgb(224 87 74 / 45%);
+    color: var(--color-danger);
+}
+
+.admin-info a {
+    color: var(--color-text-muted);
+    text-decoration: none;
+}
+
+.admin-info a:hover {
+    color: var(--color-accent);
+}
+
+/* No celular a caixa de mensagens vira cartões: o texto largo não cabe numa
+   tabela, e cada mensagem precisa mostrar contato, texto e ações na vertical. */
+@media (max-width: 47.99rem) {
+    .admin-table--mensagens,
+    .admin-table--mensagens tbody,
+    .admin-table--mensagens tr,
+    .admin-table--mensagens td {
+        display: block;
+    }
+
+    .admin-table--mensagens thead {
+        display: none;
+    }
+
+    .admin-table--mensagens tbody {
+        display: grid;
+        gap: var(--space-3);
+    }
+
+    .admin-table--mensagens tr {
+        padding: var(--space-3);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background-color: var(--color-surface);
+    }
+
+    .admin-table--mensagens td {
+        padding: 0;
+        border: 0;
+    }
+
+    .admin-table--mensagens td + td {
+        margin-top: var(--space-2);
+    }
+
+    .admin-table--mensagens td:last-child {
+        white-space: normal;
+    }
+
+    .admin-message__text {
+        max-width: none;
+    }
+}
+
+/* ============ Blocos recolhíveis ============ */
+
+/* Tarefa secundária (criar categoria, enviar foto, ver instruções) fica
+   fechada; o conteúdo principal da tela aparece primeiro. */
+.admin-disclosure {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background-color: var(--color-surface);
+}
+
+.admin-disclosure > summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    align-items: baseline;
+    justify-content: space-between;
+    padding: var(--space-3) var(--space-4);
+    color: var(--color-text);
+    cursor: pointer;
+    font-family: var(--font-display);
+    font-size: var(--font-size-sm);
+    letter-spacing: var(--letter-spacing-caps);
+    list-style: none;
+    text-transform: uppercase;
+}
+
+.admin-disclosure > summary::-webkit-details-marker {
+    display: none;
+}
+
+.admin-disclosure > summary::after {
+    content: "+";
+    color: var(--color-accent);
+    font-size: 1.1rem;
+    line-height: 1;
+}
+
+.admin-disclosure[open] > summary::after {
+    content: "−";
+}
+
+.admin-disclosure[open] > summary {
+    border-bottom: 1px solid var(--color-border);
+}
+
+.admin-disclosure__hint {
+    color: var(--color-text-subtle);
+    font-family: var(--font-body);
+    font-size: var(--font-size-xs);
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.admin-disclosure__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-4);
+}
+
+.admin-cats__resumo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.admin-cats__resumo li {
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-xs);
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+}
+
+.admin-cats__resumo strong {
+    color: var(--color-text);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Blocos da página: resumo sempre visível e o editor recolhido. */
+.admin-pages__bloco-resumo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    margin: 0;
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+}
+
+.admin-pages__bloco-resumo span {
+    color: var(--color-text-subtle);
+}
+
+.admin-pages__editar > summary {
+    display: inline-block;
+    padding: var(--space-2) 0;
+    color: var(--color-accent);
+    cursor: pointer;
+    font-size: var(--font-size-xs);
+    letter-spacing: var(--letter-spacing-wide);
+    list-style: none;
+    text-transform: uppercase;
+}
+
+.admin-pages__editar > summary::-webkit-details-marker {
+    display: none;
+}
+
+.admin-pages__editar > summary::before {
+    content: "+ ";
+}
+
+.admin-pages__editar[open] > summary::before {
+    content: "− ";
+}
+
+.admin-pages__editar[open] > summary {
+    padding-bottom: var(--space-3);
+}
+
+/* ============ Envio de foto: arrastar ou clicar ============ */
+
+.admin-drop {
+    display: grid;
+    gap: var(--space-3);
+    max-width: 34rem;
+    margin: 0;
+}
+
+.admin-drop__zone {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: var(--space-2);
+    padding: var(--space-5) var(--space-4);
+    border: 1px dashed var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background-image: radial-gradient(120% 100% at 50% 0%, var(--color-accent-soft), transparent 70%);
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.admin-drop__zone:hover,
+.admin-drop__zone:focus-within {
+    border-color: var(--color-accent);
+    border-style: solid;
+}
+
+.admin-drop.is-dragover .admin-drop__zone {
+    border-style: solid;
+    border-color: var(--color-accent);
+    background-color: var(--color-accent-soft);
+}
+
+/* Com arquivo escolhido a moldura vira uma faixa fina: quem manda na tela
+   agora são as prévias. */
+.admin-drop.is-filled .admin-drop__zone {
+    grid-auto-flow: column;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    border-style: solid;
+    border-color: var(--color-border);
+    background-image: none;
+}
+
+.admin-drop.is-filled .admin-drop__badge {
+    width: 1.75rem;
+    height: 1.75rem;
+    font-size: 1rem;
+}
+
+.admin-drop.is-filled .admin-drop__title {
+    font-size: var(--font-size-xs);
+}
+
+.admin-drop.is-filled .admin-drop__hint {
+    display: none;
+}
+
+.admin-drop__badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-circle);
+    background-color: var(--color-surface);
+    color: var(--color-accent);
+    font-size: 1.4rem;
+    line-height: 1;
+}
+
+.admin-drop__title {
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+}
+
+.admin-drop__hint {
+    max-width: 34rem;
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-xs);
+    line-height: var(--line-height-base);
+}
+
+/* O campo cobre a moldura inteira: clicar em qualquer ponto abre a escolha e o
+   foco do teclado cai no próprio campo. */
+.admin-drop__input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.admin-drop__input:focus-visible {
+    outline: none;
+}
+
+.admin-drop__zone:has(.admin-drop__input:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+.admin-drop__files {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* Uma foto só: a prévia ganha o tamanho de uma miniatura de verdade. */
+.admin-drop--single .admin-drop__files {
+    grid-template-columns: minmax(0, 12rem);
+}
+
+.admin-drop__file {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 3 / 4;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-bg);
+}
+
+.admin-drop__file img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.admin-drop__file-name {
+    position: absolute;
+    inset: auto 0 0;
+    padding: var(--space-1) var(--space-2);
+    overflow: hidden;
+    background-image: linear-gradient(180deg, transparent, rgb(0 0 0 / 82%));
+    color: var(--color-text);
+    font-size: 0.63rem;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-drop__remove {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-1);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-circle);
+    background-color: rgb(0 0 0 / 72%);
+    color: var(--color-text);
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.admin-drop__remove:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+}
+
+.admin-drop__count {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+}
+
+.admin-drop .button {
+    justify-self: start;
+    min-height: 2.5rem;
+    padding: var(--space-2) var(--space-4);
+    font-size: var(--font-size-xs);
+}
+
+.admin-drop .button:disabled {
+    border-color: var(--color-border);
+    background: none;
+    color: var(--color-text-subtle);
+    cursor: not-allowed;
+}
+
+@media (max-width: 47.99rem) {
+    .admin-drop__zone {
+        padding: var(--space-4) var(--space-3);
+    }
+
+    .admin-drop__badge {
+        width: 2.4rem;
+        height: 2.4rem;
+    }
+
+    .admin-drop .button {
+        justify-self: stretch;
+    }
+}
+
+/* Barra de salvar fora de um painel (frete): vira uma faixa com contorno,
+   senão o botão parece flutuar por cima da tabela de estados. */
+.admin-save--page {
+    margin: 0;
+    padding-inline: var(--space-4);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background-color: color-mix(in srgb, var(--color-surface) 94%, transparent);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 -14px 26px rgb(0 0 0 / 45%);
+}
+
+.admin-status--ok {
+    border-color: rgb(98 181 122 / 45%);
+    color: var(--color-success);
+}
+
+.admin-status--off {
+    border-color: var(--color-border-strong);
+    color: var(--color-text-subtle);
+}
+
+/* No celular a lista de clientes vira cartões: nome e e-mail em cima, os
+   números com rótulo embaixo. */
+@media (max-width: 47.99rem) {
+    .admin-table--clientes,
+    .admin-table--clientes tbody,
+    .admin-table--clientes tr,
+    .admin-table--clientes td {
+        display: block;
+    }
+
+    .admin-table--clientes thead {
+        display: none;
+    }
+
+    .admin-table--clientes tbody {
+        display: grid;
+        gap: var(--space-2);
+    }
+
+    .admin-table--clientes tr {
+        display: grid;
+        gap: var(--space-1);
+        padding: var(--space-3);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background-color: var(--color-surface);
+    }
+
+    .admin-table--clientes tbody tr:hover {
+        background-color: var(--color-surface);
+    }
+
+    .admin-table--clientes td {
+        padding: 0;
+        border: 0;
+    }
+
+    .admin-table--clientes td:nth-child(1) {
+        margin-bottom: var(--space-1);
+    }
+
+    .admin-table--clientes td:nth-child(2),
+    .admin-table--clientes td:nth-child(3),
+    .admin-table--clientes td:nth-child(4),
+    .admin-table--clientes td:nth-child(5) {
+        display: flex;
+        gap: var(--space-2);
+        justify-content: space-between;
+        font-size: var(--font-size-xs);
+    }
+
+    .admin-table--clientes td::before {
+        color: var(--color-text-subtle);
+        letter-spacing: var(--letter-spacing-wide);
+        text-transform: uppercase;
+    }
+
+    .admin-table--clientes td:nth-child(2)::before { content: "Pedidos"; }
+    .admin-table--clientes td:nth-child(3)::before { content: "Total"; }
+    .admin-table--clientes td:nth-child(4)::before { content: "Cliente desde"; }
+    .admin-table--clientes td:nth-child(5)::before { content: "Situação"; }
+
+    .admin-table--clientes td:nth-child(6) {
+        margin-top: var(--space-1);
+    }
+}
+
+/* No celular a tabela de acessos vira uma lista de cartões: os controles de
+   papel não caberiam ao lado do nome. */
+@media (max-width: 47.99rem) {
+    .admin-table--equipe,
+    .admin-table--equipe tbody,
+    .admin-table--equipe tr,
+    .admin-table--equipe td {
+        display: block;
+    }
+
+    .admin-table--equipe thead {
+        display: none;
+    }
+
+    .admin-table--equipe tbody {
+        display: grid;
+        gap: var(--space-2);
+    }
+
+    .admin-table--equipe tr {
+        padding: var(--space-3);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background-color: var(--color-surface);
+    }
+
+    .admin-table--equipe tbody tr:hover {
+        background-color: var(--color-surface);
+    }
+
+    .admin-table--equipe td {
+        padding: 0;
+        border: 0;
+    }
+
+    .admin-table--equipe td.admin-table__only-wide {
+        display: none;
+    }
+
+    .admin-table--equipe .admin-team__acoes {
+        margin-top: var(--space-2);
+        justify-content: flex-start;
+    }
+}
+
+/* Quem tem acesso: papel, botão de salvar e desativar na mesma linha. */
+.admin-team__acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.admin-team__acoes form {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    margin: 0;
+}
+
+.admin-team__acoes select {
+    width: auto;
+    min-width: 8.5rem;
+    min-height: 2.25rem;
+}
+
+/* Coluna que só faz sentido quando a tabela tem largura; no celular sobra
+   espaço para o que importa. */
+.admin-table__only-wide {
+    display: none;
+}
+
+@media (min-width: 56rem) {
+    .admin-table th.admin-table__only-wide,
+    .admin-table td.admin-table__only-wide {
+        display: table-cell;
+    }
+}
+
+/* Estoque: SKU e reservado são colunas de conferência e só aparecem quando
+   sobra largura. Sem elas, o ajuste de saldo quebra em duas linhas e a tabela
+   cabe sem rolagem lateral. */
+.admin-table--estoque th.admin-table__optional,
+.admin-table--estoque td.admin-table__optional {
+    display: none;
+}
+
+@media (min-width: 118rem) {
+    .admin-table--estoque th.admin-table__optional,
+    .admin-table--estoque td.admin-table__optional {
+        display: table-cell;
+    }
+}
+
+@media (max-width: 117.99rem) {
+    .admin-table--estoque .stock-form {
+        display: grid;
+        grid-template-columns: 5rem minmax(0, 1fr);
+        gap: var(--space-2);
+        width: 100%;
+    }
+
+    .admin-table--estoque .stock-form__input,
+    .admin-table--estoque .stock-form__reason {
+        width: 100%;
+        max-width: none;
+    }
+
+    .admin-table--estoque .stock-form__save {
+        grid-column: 1 / -1;
+        justify-self: start;
+    }
+}
+
+/* Busca de clientes: um campo só não precisa da grade larga de pedidos. */
+@media (min-width: 56rem) {
+    .admin-orders__filters--simples {
+        grid-template-columns: minmax(0, 24rem) auto;
+        justify-content: start;
+    }
+}
+
+/* A observação da categoria ocupa a linha inteira, embaixo do campo. */
+.admin-cats__hint {
+    grid-column: 1 / -1;
+}
+
+/* No celular a foto do produto ocupava a tela inteira antes do formulário. */
+@media (max-width: 47.99rem) {
+    .admin-product__main img {
+        width: auto;
+        max-width: 100%;
+        max-height: 17rem;
+        margin-inline: auto;
+    }
+}
+
+/* O botão nativo de escolher arquivo vinha claro no tema escuro. */
+.admin-body input[type="file"]::file-selector-button {
+    margin-right: var(--space-3);
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.admin-body input[type="file"]::file-selector-button:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+}
+
+/* ============ Novo modelo: a página do item ============ */
+
+/* A tela de cadastro é a página de compra: cada campo fica onde o texto
+   aparece na loja. Sem cartões internos — o que dá o ritmo é a tipografia. */
+.admin-pdp {
+    display: grid;
+    gap: var(--space-5);
+    max-width: 58rem;
+    margin: 0;
+    padding: var(--space-5);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background-color: var(--color-surface);
+}
+
+.admin-pdp__intro {
+    margin: 0;
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-xs);
+}
+
+.admin-pdp__grid {
+    display: grid;
+    gap: var(--space-5);
+}
+
+.admin-pdp__media {
+    position: relative;
+    display: grid;
+    gap: var(--space-2);
+}
+
+.admin-pdp .admin-drop {
+    max-width: none;
+}
+
+/* A moldura da foto é a galeria: proporção de retrato e o "+" no centro. */
+.admin-pdp__media--nova .admin-drop__zone {
+    aspect-ratio: 3 / 4;
+    align-content: center;
+    padding: var(--space-4);
+    background-image: radial-gradient(120% 100% at 50% 0%, var(--color-accent-soft), transparent 70%);
+}
+
+.admin-pdp .admin-drop__files {
+    grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
+}
+
+.admin-pdp__off {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-pill);
+    background-color: var(--color-accent);
+    color: var(--color-bg);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+}
+
+.admin-pdp__info {
+    display: grid;
+    gap: var(--space-2);
+    align-content: start;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+/* Na edição a moldura vira a galeria: foto principal, miniaturas e o envio.
+   A miniatura é a mesma da tela antiga, só que mais baixa: aqui ela divide a
+   coluna com o formulário e a página já mostra a foto principal grande. */
+.admin-pdp__gallery {
+    display: grid;
+    gap: var(--space-2);
+    align-content: start;
+}
+
+.admin-pdp__gallery .admin-photos__item > img {
+    height: 10rem;
+    object-fit: cover;
+}
+
+.admin-pdp__variants {
+    display: grid;
+    gap: var(--space-2);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--color-border);
+}
+
+/* No celular o SKU sai: o que precisa caber é o saldo e o botão de salvar.
+   O motivo desce para a linha de baixo, senão empurra o "Salvar" para fora. */
+@media (max-width: 47.999rem) {
+    .admin-pdp__variants .admin-table__sku,
+    .admin-pdp__variants thead th:nth-child(2) {
+        display: none;
+    }
+
+    .admin-pdp__variants .stock-form {
+        flex-wrap: wrap;
+    }
+
+    .admin-pdp__variants .stock-form__input {
+        flex: 0 0 4.5rem;
+        width: auto;
+    }
+
+    .admin-pdp__variants .stock-form__reason {
+        order: 3;
+        flex: 1 1 100%;
+        width: auto;
+    }
+}
+
+.admin-pdp__cores {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.admin-pdp__cor {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+}
+
+.admin-pdp__cor .admin-icon-button {
+    width: 1.5rem;
+    height: 1.5rem;
+}
+
+/* Campos que aparecem como texto na loja: sem caixa até receber o foco. */
+.admin-pdp__field {
+    width: 100%;
+    min-width: 0;
+    padding: var(--space-1) 0;
+    border: 0;
+    border-bottom: 1px dashed var(--color-border);
+    background: none;
+    color: inherit;
+    font: inherit;
+}
+
+.admin-pdp__field::placeholder {
+    color: var(--color-text-subtle);
+    opacity: 1;
+}
+
+.admin-pdp__field:hover {
+    border-bottom-color: var(--color-border-strong);
+}
+
+.admin-pdp__field:focus {
+    border-bottom-color: var(--color-accent);
+    outline: none;
+}
+
+.admin-pdp__field:focus-visible {
+    outline: 1px solid var(--color-accent);
+    outline-offset: 4px;
+}
+
+.admin-pdp__title {
+    width: 100%;
+    padding: var(--space-1) 0;
+    border: 0;
+    border-bottom: 1px dashed var(--color-border);
+    background: none;
+    color: var(--color-text);
+    font-family: var(--font-display);
+    font-size: clamp(1.6rem, 4vw, 2.35rem);
+    line-height: 1.05;
+}
+
+.admin-pdp__title::placeholder {
+    color: var(--color-text-subtle);
+    opacity: 1;
+}
+
+.admin-pdp__title:focus {
+    border-bottom-color: var(--color-accent);
+    outline: none;
+}
+
+.admin-pdp__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+}
+
+.admin-pdp__dot {
+    margin: 0 var(--space-1);
+    color: var(--color-text-muted);
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.admin-pdp__inline {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+/* O campo acompanha o texto digitado: na loja cor e material são palavras
+   soltas na linha de apoio, não caixas de 20 caracteres. */
+.admin-pdp__field--meta {
+    width: auto;
+    max-width: 14rem;
+    color: var(--color-text-muted);
+    field-sizing: content;
+    font-size: var(--font-size-xs);
+}
+
+.admin-pdp__prices {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-4);
+    margin: var(--space-3) 0 0;
+}
+
+.admin-pdp__field--old {
+    max-width: 9rem;
+    color: var(--color-text-subtle);
+    font-size: var(--font-size-sm);
+    text-decoration: line-through;
+}
+
+.admin-pdp__inline--price {
+    flex: 0 1 auto;
+    align-items: baseline;
+    gap: var(--space-1);
+}
+
+.admin-pdp__currency {
+    color: var(--color-accent);
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+}
+
+.admin-pdp__field--price {
+    width: 8.5rem;
+    padding: var(--space-1) 0;
+    color: var(--color-accent);
+    font-family: var(--font-display);
+    font-size: 1.9rem;
+    line-height: 1;
+}
+
+.admin-pdp__pix {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+}
+
+.admin-pdp__pix-off {
+    color: var(--color-accent);
+}
+
+.admin-pdp__sizes {
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    border: 0;
+}
+
+.admin-pdp__label {
+    display: block;
+    margin: 0 0 var(--space-1);
+    padding: 0;
+    color: var(--color-text-subtle);
+    font-size: 0.63rem;
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+}
+
+.admin-choice--pdp {
+    justify-content: center;
+    min-width: 2.6rem;
+    min-height: 2rem;
+    padding: 0 var(--space-2);
+}
+
+.admin-pdp__stock {
+    margin: var(--space-1) 0 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+}
+
+.admin-pdp__inline {
+    align-items: center;
+}
+
+.admin-pdp__field--stock {
+    width: 4rem;
+    text-align: right;
+    color: var(--color-text);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+}
+
+.admin-pdp__stock-label {
+    color: var(--color-text-muted);
+}
+
+.admin-pdp__details {
+    margin-top: var(--space-3);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--color-border);
+}
+
+.admin-pdp__description {
+    display: block;
+    width: 100%;
+    min-height: 6rem;
+    padding: var(--space-1) 0 var(--space-2);
+    border: 0;
+    background: none;
+    color: var(--color-text-muted);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-base);
+    resize: vertical;
+}
+
+.admin-pdp__description:focus-visible {
+    outline: 1px solid var(--color-accent);
+    outline-offset: 4px;
+}
+
+.admin-pdp__eyebrow {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.admin-pdp__eyebrow-trigger {
+    display: inline-flex;
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-1) 0;
+    color: var(--color-accent);
+    cursor: pointer;
+    font-size: var(--font-size-xs);
+    gap: var(--space-2);
+    letter-spacing: 0.16em;
+    list-style: none;
+    text-transform: uppercase;
+}
+
+.admin-pdp__eyebrow-trigger::-webkit-details-marker {
+    display: none;
+}
+
+.admin-pdp__eyebrow-trigger svg {
+    width: 0.6rem;
+    height: 0.6rem;
+}
+
+.admin-pdp__eyebrow .field__chips {
+    margin-top: var(--space-1);
+}
+
+.admin-pdp__eyebrow .field__combo {
+    display: inline-block;
+}
+
+/* A barra fixa de salvar existe para formulários longos em cartões. Aqui a
+   página inteira é o formulário: o botão é o último item da coluna, sem
+   faixa, sem borrão e sem sombra. */
+.admin-pdp .admin-save--pdp {
+    position: static;
+    margin-top: var(--space-3);
+    padding: 0;
+    border-top: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+.admin-pdp__config {
+    border-top: 1px solid var(--color-border);
+    padding-top: var(--space-3);
+}
+
+.admin-pdp__config-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    justify-content: space-between;
+    color: var(--color-text-subtle);
+    cursor: pointer;
+    font-size: var(--font-size-xs);
+    letter-spacing: var(--letter-spacing-wide);
+    list-style: none;
+    text-transform: uppercase;
+}
+
+.admin-pdp__config-summary::-webkit-details-marker {
+    display: none;
+}
+
+.admin-pdp__config-summary span {
+    color: var(--color-text-subtle);
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.admin-pdp__config-body {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-3) 0 0;
+}
+
+/* A subcategoria é parte do "eyebrow", não um campo de formulário: fica
+   pequena, logo abaixo do chip da categoria. */
+.admin-pdp__eyebrow .field__subcategory .field__input {
+    width: auto;
+    max-width: 18rem;
+    height: 2.1rem;
+    min-height: 0;
+    padding: 0 var(--space-2);
+    font-size: var(--font-size-xs);
+}
+
+@media (min-width: 56rem) {
+    .admin-pdp__grid {
+        grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+        gap: var(--space-6);
+        align-items: stretch;
+    }
+
+    /* Sem foto escolhida, a moldura ocupa a altura da coluna: no computador
+       ela é a galeria da página, não uma caixinha no topo. */
+    .admin-pdp__media--nova {
+        height: 100%;
+        grid-template-rows: 1fr;
+    }
+
+    .admin-pdp__media--nova .admin-drop {
+        height: 100%;
+    }
+
+    .admin-pdp .admin-drop:not(:has(.admin-drop__files:not([hidden]))) {
+        grid-template-rows: 1fr;
+    }
+
+    .admin-pdp__media--nova .admin-drop:not(:has(.admin-drop__files:not([hidden]))) .admin-drop__zone {
+        height: 100%;
+        min-height: 26rem;
+        aspect-ratio: auto;
+    }
+}
+
+/* O atributo hidden precisa vencer o display:grid das prévias. */
+.admin-drop__files[hidden] {
+    display: none;
 }

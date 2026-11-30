@@ -28,7 +28,7 @@ $link = static function (array $extra) use ($acao): string {
 };
 ?><header class="admin-head">
 	<div>
-		<p class="admin-head__eyebrow">Painel</p>
+		<p class="admin-head__eyebrow">Operação</p>
 		<h1 class="admin-head__title">Auditoria</h1>
 		<p class="admin-head__text">Toda mudança feita pelo painel fica registrada com autor, horário, IP e descrição. O histórico é só de acréscimo.</p>
 	</div>
@@ -45,7 +45,14 @@ $link = static function (array $extra) use ($acao): string {
 <?php endif; ?>
 
 <?php if ($adminAuditoria['itens'] === []): ?>
-	<p class="admin-empty"><?= $acao !== '' ? 'Nada registrado neste tipo de ação.' : 'Nenhuma ação registrada ainda.' ?></p>
+	<?php
+	$vazio = [
+		'titulo' => $acao !== '' ? 'Nada registrado neste tipo de ação' : 'Nenhuma ação registrada ainda',
+		'texto' => 'Mudanças de situação, ajustes de estoque e edições do painel aparecem aqui, com autor e data.',
+		'icone' => 'caixa',
+	];
+	require __DIR__ . '/../partials/admin-empty.php';
+	?>
 <?php else: ?>
 	<div class="admin-table-wrap admin-table-wrap--cards">
 		<table class="admin-table">
