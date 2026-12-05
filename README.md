@@ -448,7 +448,7 @@ systemctl reload apache2
 # 6. Fumaça: home 200, login do cliente, painel e um pedido de teste.
 ```
 
-A VM atual não tem `curl`: use o navegador ou `php -r 'echo file_get_contents("http://127.0.0.1/");'` para a fumaça. O deploy do código nesta VM é feito por `tar` por SSH enquanto não houver CI; o procedimento acima é o mesmo, com o passo 2 trocado por `git pull`/`checkout` no servidor.
+A VM atual não tem `curl`: use o navegador ou `php -r 'echo file_get_contents("http://127.0.0.1/");'` para a fumaça. O deploy do código nesta VM é feito por `tar` por SSH; o CI do GitHub (`.github/workflows/ci.yml`) só verifica o código, não publica. O procedimento acima é o mesmo, com o passo 2 trocado por `git pull`/`checkout` no servidor.
 
 ### 13.2 Rollback
 
@@ -1059,7 +1059,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Equipe e auditoria**: criação de acesso com papel e senha em hash, validação de nome, e-mail e senha, e-mail repetido recusado; troca de papel de outra pessoa registrada; ninguém desativa ou rebaixa a própria conta; auditoria listando e filtrando as ações com autor e IP.
 - **Dependência**: a suíte precisa de `ext-dom`/`ext-xml` no PHP (no Debian, `php8.2-xml`) e dos binários `mysqldump` e `mysql` para o teste de backup.
 - **Antes do push**: o hook versionado `.githooks/pre-push` roda `php -l` em todo PHP versionado e depois `composer test` contra `obsyrium_store_test`; qualquer falha aborta o push. Ative uma vez por clone com `git config core.hooksPath .githooks` (já ativo no servidor). O hook exige `vendor/bin/phpunit` instalado (`composer install`, sem `--no-dev`). Em produção operada como root, ele define `COMPOSER_ALLOW_SUPERUSER=1` só para o Composer. Para testar sem enviar nada: `git hook run pre-push`.
-- **Limite**: não há CI; a verificação automática acontece no push local e depende do hook estar ativado no clone.
+- **CI (GitHub Actions)**: `.github/workflows/ci.yml` roda em push e pull request para `main`, com PHP 8.2 e MariaDB 10.11: `composer install` a partir do `composer.lock` (com cache), `php -l` em todo PHP versionado, `composer audit` e `composer test`. O ambiente é criado só para a execução — `obsyrium_store` e `obsyrium_store_test` num MariaDB descartável, usuário próprio e `APP_KEY`/`APP_INDEX_KEY` geradas na hora — e o bootstrap continua sendo o mesmo da suíte. A auditoria é bloqueante e está limpa com o PHPMailer 7.4.1; falta apenas a execução efetiva do workflow no GitHub Actions. O hook `.githooks/pre-push` continua valendo para o push local.
 
 ## 42. Papéis, clientes e auditoria
 

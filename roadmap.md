@@ -33,7 +33,7 @@
 
 ### Etapa 01 — Fundação para finalizar o checkout
 
-- [ ] Configurar CI no GitHub com lint PHP, auditoria de dependências e execução da suíte PHPUnit em banco isolado.
+- [ ] Configurar CI no GitHub com lint PHP, auditoria de dependências e execução da suíte PHPUnit em banco isolado. *(workflow criado em `.github/workflows/ci.yml`; `composer validate`, `check-platform-reqs`, `audit`, testes de e-mail, suíte e `actionlint` verdes localmente com PHPMailer 7.4.1; falta somente a execução efetiva no GitHub Actions)*
 - [ ] Remover chamadas externas de frete de dentro das transações críticas de pedidos.
 - [ ] Validar a validade da cotação e sua correspondência com endereço, itens e valores do carrinho.
 - [ ] Garantir a consistência do total do pedido entre vitrine, carrinho, checkout e persistência.

@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: Testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_ROOT_HOST: '%'
+          MARIADB_DATABASE: obsyrium_store
+          MARIADB_USER: obsyrium_ci
+          MARIADB_PASSWORD: senha_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar o PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: dom, fileinfo, libxml, mbstring, openssl, pdo, pdo_mysql, xml, xmlwriter
+          coverage: none
+
+      - name: Cache do Composer
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/composer
+            ~/.composer/cache
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-
+
+      - name: Instalar as dependências
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: Instalar o cliente MariaDB
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-client
+
+      - name: Aguardar o MariaDB
+        env:
+          MYSQL_PWD: root
+        run: |
+          for tentativa in $(seq 1 30); do
+            if mysqladmin ping -h 127.0.0.1 -P 3306 -u root --silent; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'MariaDB não respondeu a tempo.' >&2
+          exit 1
+
+      - name: Criar o banco de testes
+        env:
+          MYSQL_PWD: root
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -u root <<'SQL'
+          CREATE DATABASE IF NOT EXISTS obsyrium_store_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          GRANT ALL PRIVILEGES ON obsyrium_store_test.* TO 'obsyrium_ci'@'%';
+          FLUSH PRIVILEGES;
+          SQL
+
+      - name: Preparar o ambiente
+        run: |
+          set -euo pipefail
+          {
+            echo 'APP_ENV=local'
+            echo 'APP_DEBUG=true'
+            echo 'APP_URL=http://127.0.0.1'
+            echo 'APP_KEY_VERSION=1'
+            echo 'DB_HOST=127.0.0.1'
+            echo 'DB_PORT=3306'
+            echo 'DB_DATABASE=obsyrium_store'
+            echo 'DB_USERNAME=obsyrium_ci'
+            echo 'DB_PASSWORD=senha_ci'
+            echo 'DB_MIGRATION_USERNAME=obsyrium_ci'
+            echo 'DB_MIGRATION_PASSWORD=senha_ci'
+            echo 'DB_BACKUP_USERNAME=obsyrium_ci'
+            echo 'DB_BACKUP_PASSWORD=senha_ci'
+            echo 'TEST_DB_DATABASE=obsyrium_store_test'
+            echo 'MAIL_HOST='
+            echo 'MAIL_PORT='
+            echo 'MAIL_ENCRYPTION='
+            echo 'MAIL_USERNAME='
+            echo 'MAIL_PASSWORD='
+            echo 'MAIL_FROM_ADDRESS='
+          } > .env
+          php -r 'require "vendor/autoload.php"; do { $chave = App\Support\Crypto::generateKey(); $indice = App\Support\Crypto::generateKey(); } while ($chave === $indice); echo "APP_KEY=$chave\nAPP_INDEX_KEY=$indice\n";' >> .env
+
+      - name: Verificar a sintaxe do PHP
+        run: |
+          set -euo pipefail
+          git ls-files -z -- '*.php' | xargs -0 -r -n1 php -l
+
+      - name: Executar a suíte
+        run: composer test
+
+      - name: Auditar as dependências
+        run: composer audit --locked --no-interaction
