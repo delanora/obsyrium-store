@@ -60,6 +60,29 @@ final class Database
         return self::credential('DB_BACKUP_PASSWORD') ?? self::migrationPassword();
     }
 
+    /**
+     * Conteúdo do arquivo `--defaults-extra-file` lido pelos clientes MySQL
+     * (`mysqldump` no backup e `mysql` no restore). A senha fica fora da linha
+     * de comando e `ssl=0` só entra quando o servidor é local, conforme a
+     * regra de `mysqlClientsDisableTls()`.
+     */
+    public static function clientCredentials(string $host, string $port, string $user, string $password): string
+    {
+        $escapar = static fn (string $valor): string => str_replace(['\\', '"'], ['\\\\', '\\"'], $valor);
+
+        $conteudo = "[client]\n"
+            . 'host="' . $escapar($host) . '"' . PHP_EOL
+            . 'port=' . (int) $port . PHP_EOL
+            . 'user="' . $escapar($user) . '"' . PHP_EOL
+            . 'password="' . $escapar($password) . '"' . PHP_EOL;
+
+        if (self::mysqlClientsDisableTls($host)) {
+            $conteudo .= 'ssl=0' . PHP_EOL;
+        }
+
+        return $conteudo;
+    }
+
     private static function credential(string $key): ?string
     {
         $valor = Env::get($key);
@@ -78,5 +101,23 @@ final class Database
             PDO::ATTR_EMULATE_PREPARES => false,
             PDO::ATTR_STRINGIFY_FETCHES => false,
         ];
+    }
+
+    /**
+     * O cliente MariaDB 10.10+ ativa TLS por padrão e, quando o servidor não
+     * o suporta, a conexão TCP cai com o erro 2026 ("SSL is required, but
+     * the server does not support it"). Para hosts locais a conexão usa
+     * 127.0.0.1 e o banco não envolve a confiança do transporte, então desativa
+     * o TLS no arquivo de credenciais do cliente. Para qualquer outro host, o
+     * arquivo opera sem ajuste — o cliente negocia TLS livremente, sem desativação
+     * ou fallback inseguro.
+     */
+    public static function mysqlClientsDisableTls(string $host): bool
+    {
+        $host = trim((string) $host);
+
+        return $host === 'localhost'
+            || $host === '127.0.0.1'
+            || $host === '::1';
     }
 }

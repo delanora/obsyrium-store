@@ -50,7 +50,8 @@ function backupFail(string $mensagem): never
 
 /**
  * Arquivo de credenciais do cliente MySQL: a senha fica fora da linha de
- * comando e do histórico do shell.
+ * comando e do histórico do shell. O TLS só é desativado para host local,
+ * pela regra de `Config\Database`.
  */
 function backupCredentials(string $host, string $port, string $user, string $password): string
 {
@@ -60,15 +61,7 @@ function backupCredentials(string $host, string $port, string $user, string $pas
         backupFail('Não foi possível criar o arquivo temporário de credenciais.');
     }
 
-    $escapar = static fn (string $valor): string => str_replace(['\\', '"'], ['\\\\', '\\"'], $valor);
-
-    // O cliente MariaDB 10.10+ tenta TLS por padrão; o banco local não usa TLS.
-    $conteudo = "[client]\n"
-        . 'host="' . $escapar($host) . '"' . PHP_EOL
-        . 'port=' . (int) $port . PHP_EOL
-        . 'user="' . $escapar($user) . '"' . PHP_EOL
-        . 'password="' . $escapar($password) . '"' . PHP_EOL
-        . 'ssl=0' . PHP_EOL;
+    $conteudo = DatabaseConfig::clientCredentials($host, $port, $user, $password);
 
     if (file_put_contents($arquivo, $conteudo) === false) {
         backupFail('Não foi possível gravar o arquivo temporário de credenciais.');
