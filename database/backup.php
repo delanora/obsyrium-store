@@ -62,11 +62,13 @@ function backupCredentials(string $host, string $port, string $user, string $pas
 
     $escapar = static fn (string $valor): string => str_replace(['\\', '"'], ['\\\\', '\\"'], $valor);
 
+    // O cliente MariaDB 10.10+ tenta TLS por padrão; o banco local não usa TLS.
     $conteudo = "[client]\n"
         . 'host="' . $escapar($host) . '"' . PHP_EOL
         . 'port=' . (int) $port . PHP_EOL
         . 'user="' . $escapar($user) . '"' . PHP_EOL
-        . 'password="' . $escapar($password) . '"' . PHP_EOL;
+        . 'password="' . $escapar($password) . '"' . PHP_EOL
+        . 'ssl=0' . PHP_EOL;
 
     if (file_put_contents($arquivo, $conteudo) === false) {
         backupFail('Não foi possível gravar o arquivo temporário de credenciais.');

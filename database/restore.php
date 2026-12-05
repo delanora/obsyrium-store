@@ -125,11 +125,13 @@ if ($credenciais === false) {
 
 $escapar = static fn (string $valor): string => str_replace(['\\', '"'], ['\\\\', '\\"'], $valor);
 
+// O cliente MariaDB 10.10+ tenta TLS por padrão; o banco local não usa TLS.
 file_put_contents($credenciais, "[client]\n"
     . 'host="' . $escapar((string) Env::get('DB_HOST', '127.0.0.1')) . '"' . PHP_EOL
     . 'port=' . (int) Env::get('DB_PORT', '3306') . PHP_EOL
     . 'user="' . $escapar(DatabaseConfig::migrationUsername()) . '"' . PHP_EOL
-    . 'password="' . $escapar(DatabaseConfig::migrationPassword()) . '"' . PHP_EOL);
+    . 'password="' . $escapar(DatabaseConfig::migrationPassword()) . '"' . PHP_EOL
+    . 'ssl=0' . PHP_EOL);
 
 chmod($credenciais, 0600);
 
