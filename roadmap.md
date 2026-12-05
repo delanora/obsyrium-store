@@ -26,7 +26,7 @@
 | Acessibilidade | Parcial |
 | Integração de pagamentos | Pendente |
 | Expiração automática de pedidos não pagos | Pendente |
-| Integração contínua (CI) | Pendente |
+| Integração contínua (CI) | Implementado |
 | Homologação comercial e liberação para lançamento | Pendente |
 
 ## 2. Caminho para conclusão
