@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Config\Database as DatabaseConfig;
 use Config\Env;
 use Tests\Support\Database;
 use Tests\Support\Fixtures;
@@ -150,6 +151,72 @@ final class BackupRestoreTest extends TestCase
 
         $this->assertNotSame(0, $restauro['status']);
         $this->assertStringContainsString('banco da loja', $restauro['erro']);
+    }
+
+    /**
+     * O backup entrega ao `mysqldump` o arquivo montado por
+     * `Database::clientCredentials()`: só host local desativa o TLS, e o
+     * cliente MariaDB negocia TLS por conta própria em host remoto.
+     */
+    public function testBackupCredentialsDisableTlsOnlyForLoopbackHosts(): void
+    {
+        foreach (['localhost', '127.0.0.1', '::1'] as $local) {
+            $credenciais = DatabaseConfig::clientCredentials($local, '3306', 'obsyrium_backup', 'senha-local');
+
+            $this->assertStringContainsString(
+                'ssl=0' . PHP_EOL,
+                $credenciais,
+                sprintf('O backup para %s precisa desativar o TLS.', $local)
+            );
+            $this->assertStringContainsString('host="' . $local . '"', $credenciais);
+        }
+
+        foreach (['db.exemplo.com.br', '10.0.0.5', '127.0.0.2', '127.0.0.1:3307'] as $remoto) {
+            $credenciais = DatabaseConfig::clientCredentials($remoto, '3306', 'obsyrium_backup', 'senha-local');
+
+            $this->assertStringNotContainsString(
+                'ssl=0',
+                $credenciais,
+                sprintf('O backup para %s não pode desativar o TLS.', $remoto)
+            );
+            $this->assertStringContainsString('host="' . $remoto . '"', $credenciais);
+        }
+    }
+
+    /**
+     * O restore usa o mesmo arquivo, com o usuário das migrations, e mantém a
+     * senha escapada e a porta informada.
+     */
+    public function testRestoreCredentialsDisableTlsOnlyForLoopbackHosts(): void
+    {
+        $senha = 'sen"ha\\secreta';
+
+        foreach (['localhost', '127.0.0.1', '::1'] as $local) {
+            $credenciais = DatabaseConfig::clientCredentials($local, '3307', 'obsyrium_migrator', $senha);
+
+            $this->assertStringContainsString(
+                'ssl=0' . PHP_EOL,
+                $credenciais,
+                sprintf('O restore para %s precisa desativar o TLS.', $local)
+            );
+            $this->assertStringContainsString('port=3307', $credenciais);
+            $this->assertStringContainsString(
+                'password="sen\\"ha\\\\secreta"',
+                $credenciais,
+                'A senha precisa continuar escapada no arquivo de credenciais.'
+            );
+        }
+
+        foreach (['db.exemplo.com.br', '10.0.0.5', '127.0.0.2'] as $remoto) {
+            $credenciais = DatabaseConfig::clientCredentials($remoto, '3307', 'obsyrium_migrator', $senha);
+
+            $this->assertStringNotContainsString(
+                'ssl=0',
+                $credenciais,
+                sprintf('O restore para %s não pode desativar o TLS.', $remoto)
+            );
+            $this->assertStringContainsString('user="obsyrium_migrator"', $credenciais);
+        }
     }
 
     /**
