@@ -6,17 +6,21 @@ namespace App\Support;
 
 /*
  * Valores monetários guardados em centavos: formatação, cálculo de linha,
- * subtotal, desconto e total do pedido. Toda a conta é feita com inteiros —
+ * subtotal, desconto, total e parcelas. Toda a conta é feita com inteiros —
  * ponto flutuante só aparece na formatação para leitura.
+ *
+ * Aqui só existe matemática: nenhuma regra comercial mora nesta classe. Quem
+ * sabe se o Pix está ligado, qual o desconto e até quantas parcelas a loja
+ * anuncia é `CommercialTerms`, alimentado pelo painel.
  */
 final class Price
 {
     /**
-     * Desconto no Pix e parcelas sem juros: a regra comercial da loja, lida
-     * pela vitrine, pela página do produto e pelo cadastro no painel.
+     * Reais aceitos na leitura de um valor digitado: até doze dígitos na parte
+     * inteira. Recusar acima disso evita que a conversão para centavos estoure
+     * o inteiro — e valores assim não são preço de loja.
      */
-    public const PIX_DISCOUNT_PERCENT = 5;
-    public const INSTALLMENTS = 3;
+    private const MAX_REAIS_DIGITS = 12;
 
     public static function format(int $cents): string
     {
@@ -39,11 +43,19 @@ final class Price
             $limpo = str_replace(['.', ','], ['', '.'], $limpo);
         }
 
-        if (preg_match('/^\d+(\.\d{1,2})?$/', $limpo) !== 1) {
+        if (preg_match('/^(\d+)(?:\.(\d{1,2}))?$/', $limpo, $partes) !== 1) {
             return null;
         }
 
-        return (int) round(((float) $limpo) * 100);
+        $inteiros = ltrim($partes[1], '0');
+
+        if (strlen($inteiros) > self::MAX_REAIS_DIGITS) {
+            return null;
+        }
+
+        // Conversão inteira: os centavos vêm do texto, sem passar por ponto
+        // flutuante (que arredondaria "1,15" para 114 centavos).
+        return (int) $inteiros * 100 + (int) str_pad($partes[2] ?? '', 2, '0');
     }
 
     /**
@@ -137,41 +149,26 @@ final class Price
         return sprintf('%dx de %s a %s sem juros', $quantidade, self::format($menor), self::format($maior));
     }
 
+    /**
+     * Valor com desconto percentual, em centavos. Arredonda para o centavo mais
+     * próximo (meio para cima), como a loja sempre anunciou o Pix; percentual
+     * fora de 0–100 é limitado antes da conta.
+     *
+     * A conta é inteira: separa as centenas do valor para que o produto não
+     * estoure mesmo no maior preço suportado, e soma meio centavo para obter o
+     * mesmo arredondamento da regra anterior sem `round()` nem `float`.
+     */
+    public static function discounted(int $cents, int $percent): int
+    {
+        $fator = 100 - max(0, min(100, $percent));
+        $valor = max(0, $cents);
+
+        return intdiv($valor, 100) * $fator + intdiv(($valor % 100) * $fator + 50, 100);
+    }
+
     public static function withDiscount(int $cents, int $percent): string
     {
-        return self::format((int) round($cents * (100 - $percent) / 100));
-    }
-
-    /**
-     * Preço no Pix, já com o desconto da loja.
-     */
-    public static function pix(int $cents): string
-    {
-        return self::withDiscount($cents, self::PIX_DISCOUNT_PERCENT);
-    }
-
-    /**
-     * Parcelas sem juros da loja para o preço.
-     */
-    public static function installments(int $cents): string
-    {
-        return self::installment($cents, self::INSTALLMENTS);
-    }
-
-    /**
-     * O desconto do Pix como aparece na tela: "-5%".
-     */
-    public static function pixLabel(): string
-    {
-        return '-' . self::PIX_DISCOUNT_PERCENT . '%';
-    }
-
-    /**
-     * As parcelas como aparecem na vitrine: "3x".
-     */
-    public static function installmentLabel(): string
-    {
-        return self::INSTALLMENTS . 'x';
+        return self::format(self::discounted($cents, $percent));
     }
 
     public static function discountPercent(int $from, int $to): int

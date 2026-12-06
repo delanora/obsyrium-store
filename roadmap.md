@@ -41,7 +41,7 @@
 
 ### Etapa 02 — Estrutura financeira e reserva de estoque
 
-- [ ] Definir o provedor de pagamento e as modalidades comerciais aceitas.
+- [x] Definir o provedor de pagamento e as modalidades comerciais aceitas. *(Mercado Pago, BRL e Pix em 30 minutos fixos; Pix, desconto e parcelamento configuráveis em `/admin/pagamentos`, com padrões centralizados; 06/12/2026)*
 - [ ] Consolidar o modelo de cobranças, tentativas, transações e reembolsos.
 - [ ] Definir as transições válidas entre estados de pagamento e pedido.
 - [ ] Definir os prazos de pagamento e a política de reserva de estoque.

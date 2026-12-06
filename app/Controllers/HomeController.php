@@ -8,6 +8,7 @@ use App\Database\Connection;
 use App\Repositories\ProductRepository;
 use App\Services\ContactService;
 use App\Services\HomeHeroService;
+use App\Support\CommercialTerms;
 use App\Support\Csrf;
 use App\Support\Navegacao;
 use App\Support\ProductCard;
@@ -71,8 +72,13 @@ final class HomeController
         $basePath = dirname(__DIR__, 2);
 
         $repository = new ProductRepository(Connection::get());
+
+        // Uma leitura das condições comerciais para a página inteira: os cards
+        // e o texto do topo usam o mesmo desconto e o mesmo parcelamento.
+        $homeTerms = CommercialTerms::forRequest(Connection::get());
+
         $products = array_map(
-            static fn (array $linha): array => ProductCard::fromRow($linha),
+            static fn (array $linha): array => ProductCard::fromRow($linha, $homeTerms),
             $repository->showcase(self::SHOWCASE_LIMIT)
         );
 

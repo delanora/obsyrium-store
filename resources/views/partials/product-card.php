@@ -36,8 +36,12 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 				<span class="product-card__price-old"><?= $escape((string) $product['oldPrice']) ?></span>
 			<?php endif; ?>
 			<span class="product-card__price-current"><?= $escape((string) $product['price']) ?></span>
-			<span class="product-card__price-note">ou <strong><?= $escape((string) $product['pix']) ?> no pix</strong></span>
-			<span class="product-card__price-note"><?= $escape((string) $product['installments']) ?></span>
+			<?php if ($product['pix'] !== null): ?>
+				<span class="product-card__price-note">ou <strong><?= $escape((string) $product['pix']) ?> no pix</strong></span>
+			<?php endif; ?>
+			<?php if ($product['installments'] !== null): ?>
+				<span class="product-card__price-note"><?= $escape((string) $product['installments']) ?></span>
+			<?php endif; ?>
 		</p>
 	</div>
 </article>

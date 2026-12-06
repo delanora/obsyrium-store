@@ -57,6 +57,7 @@ $adminIcones = [
 	'equipe' => '<path d="M12 3.5 19 6v6c0 4-3 7-7 8.5-4-1.5-7-4.5-7-8.5V6z"/><circle cx="12" cy="10.5" r="2"/><path d="M8.8 16c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4"/>',
 	'auditoria' => '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
 	'cupons' => '<path d="M3.5 8.5V6h17v2.5a3 3 0 0 0 0 6V17h-17v-2.5a3 3 0 0 0 0-6Z"/><path d="M9 6v11" stroke-dasharray="2 2"/>',
+	'pagamentos' => '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19"/><path d="M6 15h4"/>',
 	'avaliacoes' => '<path d="m12 3.5 2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6L3.3 9.9l6-.9z"/>',
 	'conta' => '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.5 3-6 7-6s7 2.5 7 6"/>',
 ];
@@ -77,6 +78,7 @@ $adminItens = [
 	'contato' => ['rotulo' => 'Contato', 'href' => '/admin/contato', 'permissao' => 'conteudo.gerir', 'grupo' => 'Conteúdo', 'icone' => 'contato'],
 	'mensagens' => ['rotulo' => 'Mensagens', 'href' => '/admin/mensagens', 'permissao' => 'mensagens.gerir', 'grupo' => 'Conteúdo', 'icone' => 'mensagens'],
 	'frete' => ['rotulo' => 'Frete', 'href' => '/admin/frete', 'permissao' => 'frete.gerir', 'grupo' => 'Operação', 'icone' => 'frete'],
+	'pagamentos' => ['rotulo' => 'Pagamentos', 'href' => '/admin/pagamentos', 'permissao' => 'pagamentos.gerir', 'grupo' => 'Operação', 'icone' => 'pagamentos'],
 	'loja' => ['rotulo' => 'Loja', 'href' => '/admin/loja', 'permissao' => 'loja.gerir', 'grupo' => 'Operação', 'icone' => 'loja'],
 	'equipe' => ['rotulo' => 'Equipe', 'href' => '/admin/equipe', 'permissao' => 'equipe.gerir', 'grupo' => 'Operação', 'icone' => 'equipe'],
 	'auditoria' => ['rotulo' => 'Auditoria', 'href' => '/admin/auditoria', 'permissao' => 'auditoria.ver', 'grupo' => 'Operação', 'icone' => 'auditoria'],

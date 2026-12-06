@@ -34,6 +34,7 @@ final class AuditService
         'conteudo.contato' => 'Contato',
         'conteudo.hero' => 'Topo da home',
         'frete.config' => 'Frete salvo',
+        'pagamentos.config' => 'Condições de pagamento',
         'loja.dados' => 'Dados da loja',
         'frete.conexao' => 'Conexão do Melhor Envio',
         'mensagens.situacao' => 'Mensagem movida',
@@ -53,6 +54,12 @@ final class AuditService
     {
     }
 
+    /**
+     * A coluna `description` guarda 255 caracteres e o excedente é cortado
+     * aqui. Quem registra um conjunto de mudanças maior precisa dividi-lo em
+     * mais de um registro — `PaymentSettingsService::changeRecords()` já faz
+     * isso — para que nenhuma alteração se perca no corte.
+     */
     public function record(string $action, string $description, ?string $targetType = null, ?int $targetId = null): void
     {
         $admin = Auth::admin();

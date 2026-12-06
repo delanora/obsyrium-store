@@ -11,6 +11,7 @@ use App\Services\ReviewService;
 use App\Services\SizeGuideService;
 use App\Support\Auth;
 use App\Support\Cep;
+use App\Support\CommercialTerms;
 use App\Support\Navegacao;
 use App\Support\Price;
 use App\Support\ProductCard;
@@ -44,6 +45,7 @@ final class ProductController
         $slug = trim(rawurldecode($params['slug'] ?? ''));
 
         $repository = new ProductRepository(Connection::get());
+        $termos = CommercialTerms::forRequest(Connection::get());
         $linha = $slug !== '' ? $repository->findBySlug($slug) : null;
 
         if ($linha === null) {
@@ -113,18 +115,19 @@ final class ProductController
             'sizes' => $tamanhos,
             'price' => Price::format($preco),
             'oldPrice' => $precoAntigo !== null ? Price::format($precoAntigo) : null,
-            'pix' => Price::pix($preco),
-            'installments' => Price::installments($preco),
+            'pix' => $termos->pix($preco),
+            'pixLabel' => $termos->pixLabel(),
+            'installments' => $termos->installments($preco),
             'discount' => $precoAntigo !== null ? Price::discountPercent($precoAntigo, $preco) : 0,
             'soldOut' => $estoqueTotal === 0,
             'stock' => $this->stock($estoqueTotal),
             'voltar' => $voltarDoProduto,
             'colorProducts' => array_map(
-                static fn (array $item): array => ProductCard::fromRow($item),
+                static fn (array $item): array => ProductCard::fromRow($item, $termos),
                 $sugestoes['colors']
             ),
             'related' => array_map(
-                static fn (array $item): array => ProductCard::fromRow($item),
+                static fn (array $item): array => ProductCard::fromRow($item, $termos),
                 $sugestoes['category']
             ),
         ];

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Support\Cep;
 use App\Support\Csrf;
-use App\Support\Price;
 
 /*
  * Página individual do produto. Recebe de ProductController a galeria, os
@@ -105,8 +104,12 @@ $principal = $product['images'][0];
 					<?php endif; ?>
 					<span class="product-info__price-value"><?= $escape($product['price']) ?></span>
 				</p>
-				<p class="product-info__pix"><?= $escape($product['pix']) ?> no pix <span class="product-info__pix-off">(<?= $escape(Price::pixLabel()) ?>)</span></p>
-				<p class="product-info__installments"><?= $escape($product['installments']) ?></p>
+				<?php if ($product['pix'] !== null): ?>
+					<p class="product-info__pix"><?= $escape((string) $product['pix']) ?> no pix <span class="product-info__pix-off">(<?= $escape((string) $product['pixLabel']) ?>)</span></p>
+				<?php endif; ?>
+				<?php if ($product['installments'] !== null): ?>
+					<p class="product-info__installments"><?= $escape((string) $product['installments']) ?></p>
+				<?php endif; ?>
 
 				<form class="product-form" action="/carrinho/adicionar" method="post">
 					<?= Csrf::field() ?>

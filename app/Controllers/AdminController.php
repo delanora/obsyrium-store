@@ -26,6 +26,7 @@ use App\Services\MailService;
 use App\Services\MelhorEnvioService;
 use App\Services\OrderService;
 use App\Services\PageService;
+use App\Services\PaymentSettingsService;
 use App\Services\ProductAdminService;
 use App\Services\ShippingService;
 use App\Services\SizeGuideService;
@@ -2054,6 +2055,7 @@ final class AdminController
                 'maxFotos' => ProductAdminService::MAX_IMAGES,
                 'cores' => $servico->colors(),
                 'voltar' => $this->stockFiltros($_GET),
+                'pagamento' => (new PaymentSettingsService(Connection::get()))->settings(),
             ]
         );
     }
@@ -2349,6 +2351,7 @@ final class AdminController
         $adminMensagensFiltro = $contexto['mensagensFiltro'] ?? ContactService::FILTER_ALL;
         $adminMensagensContagem = $contexto['mensagensContagem'] ?? [];
         $adminHero = $contexto['hero'] ?? [];
+        $adminPagamento = $contexto['pagamento'] ?? [];
         $adminHeroLimite = (string) ($contexto['heroLimite'] ?? '');
         $adminHeroMax = (int) ($contexto['heroMax'] ?? 0);
         $adminMedidas = $contexto['medidas'] ?? [];
