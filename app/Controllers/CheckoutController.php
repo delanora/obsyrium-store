@@ -126,6 +126,15 @@ final class CheckoutController
             ? $cotacoes[$enderecoId]
             : null;
 
+        // Sem retrato para o endereço escolhido (sessão antiga, POST direto),
+        // não fecha: a próxima visita cota de novo e mostra o frete atual.
+        // Recotar aqui para concluir a compra esconderia o preço do cliente.
+        if ($cotacao === null) {
+            Session::forget(self::QUOTES_KEY);
+            Session::flash('error', 'A cotação do frete não está mais no checkout. Confira o frete e finalize de novo.');
+            $this->redirect('/checkout');
+        }
+
         $pedido = (new OrderService(Connection::get()))->place(
             $usuarioId,
             $enderecoId,

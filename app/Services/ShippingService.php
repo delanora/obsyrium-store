@@ -73,6 +73,9 @@ final class ShippingService
 
     private const WEIGHT_KEY = 'shipping_default_weight_grams';
 
+    /** Id da autorização OAuth em uso, gravado pelo Melhor Envio. */
+    private const AUTHORIZATION_KEY = 'shipping_melhorenvio_authorization';
+
     /** Teto do frete: R$ 1.000,00. */
     private const MAX_PRICE_CENTS = 100000;
 
@@ -112,6 +115,7 @@ final class ShippingService
      *     melhorenvio_client_secret_set: bool,
      *     melhorenvio_email: string,
      *     melhorenvio_sandbox: bool,
+     *     melhorenvio_authorization: string,
      *     melhorenvio_connected: bool,
      *     melhorenvio_expires_at: int,
      *     default_weight: int
@@ -139,6 +143,7 @@ final class ShippingService
             'melhorenvio_client_secret_set' => $segredo !== '',
             'melhorenvio_email' => (string) ($valores[self::EMAIL_KEY] ?? ''),
             'melhorenvio_sandbox' => ($valores[self::SANDBOX_KEY] ?? '0') === '1',
+            'melhorenvio_authorization' => (string) ($valores[self::AUTHORIZATION_KEY] ?? ''),
             'melhorenvio_connected' => $this->melhorEnvio()->hasToken(),
             'melhorenvio_expires_at' => $this->melhorEnvio()->expiresAt(),
             'default_weight' => max(1, (int) ($valores[self::WEIGHT_KEY] ?? '300')),
@@ -206,6 +211,51 @@ final class ShippingService
         array $items = [],
         string $stateFallback = ''
     ): array {
+        return $this->optionsFromContext(
+            $this->quoteContext($postalCode, $stateFallback),
+            $postalCode,
+            $subtotalCents,
+            $items
+        );
+    }
+
+    /**
+     * Configuração e taxa da UF lidas uma vez só. As opções e a assinatura de
+     * uma mesma cotação saem deste retrato: mexer no painel durante a consulta
+     * externa não faz opções antigas receberem assinatura nova.
+     *
+     * @return array{
+     *     config: array<string, mixed>,
+     *     state: string,
+     *     rate: array{price_cents: int, min_days: int, max_days: int}
+     * }
+     */
+    public function quoteContext(string $postalCode, string $stateFallback = ''): array
+    {
+        $uf = self::stateForCep($postalCode, $stateFallback);
+
+        return [
+            'config' => $this->settings(),
+            'state' => $uf,
+            'rate' => $this->rateFor($uf),
+        ];
+    }
+
+    /**
+     * Opções a partir de um retrato já lido (`quoteContext()`), para preço,
+     * prazo e assinatura descreverem a mesma configuração.
+     *
+     * @param array<string, mixed>       $contexto
+     * @param list<array<string, mixed>> $items
+     *
+     * @return list<array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}>
+     */
+    public function optionsFromContext(
+        array $contexto,
+        string $postalCode,
+        int $subtotalCents,
+        array $items = []
+    ): array {
         // Cotar abre conexão HTTP e pode renovar o OAuth. Com uma transação
         // aberta, os registros travados esperariam a rede por nada: o checkout
         // cota antes de abrir a transação e o fechamento não recota aqui.
@@ -215,8 +265,8 @@ final class ShippingService
 
         $this->quoteExpiresAt = 0;
 
-        $config = $this->settings();
-        $uf = self::stateForCep($postalCode, $stateFallback);
+        $config = $contexto['config'];
+        $uf = (string) $contexto['state'];
 
         if (!in_array($uf, self::STATES, true)) {
             return [];
@@ -232,7 +282,7 @@ final class ShippingService
         // ar), a tabela por estado é o plano B — o cliente nunca fica sem
         // entrega por causa de uma chamada externa.
         if ($opcoes === []) {
-            $opcoes = $this->tableOptions($uf, $subtotalCents, $config);
+            $opcoes = $this->tableOptions($uf, $subtotalCents, $config, $contexto['rate']);
         } else {
             $opcoes = array_merge($opcoes, $this->pickupOptions($config));
         }
@@ -265,7 +315,8 @@ final class ShippingService
         string $stateFallback,
         string $shippingKey = ''
     ): array {
-        $opcoes = $this->optionsForCep($postalCode, $subtotalCents, $items, $stateFallback);
+        $contexto = $this->quoteContext($postalCode, $stateFallback);
+        $opcoes = $this->optionsFromContext($contexto, $postalCode, $subtotalCents, $items);
         $escolhida = null;
 
         if ($opcoes !== []) {
@@ -283,7 +334,7 @@ final class ShippingService
         return [
             'options' => $opcoes,
             'option' => $escolhida,
-            'signature' => $this->quoteSignature($postalCode, $stateFallback),
+            'signature' => self::quoteSignatureFor($contexto),
             'expires_at' => $this->quoteExpiresAt > 0 ? $this->quoteExpiresAt : time() + self::QUOTE_TTL,
         ];
     }
@@ -295,8 +346,19 @@ final class ShippingService
      */
     public function quoteSignature(string $postalCode, string $stateFallback = ''): string
     {
-        $config = $this->settings();
-        $uf = self::stateForCep($postalCode, $stateFallback);
+        return self::quoteSignatureFor($this->quoteContext($postalCode, $stateFallback));
+    }
+
+    /**
+     * Assinatura de um retrato já lido: modo, frete grátis, retirada, origem,
+     * sandbox, conta e autorização conectadas, peso padrão, UF e taxa. O
+     * fechamento recalcula com a configuração de agora e recusa o que não bater.
+     *
+     * @param array<string, mixed> $contexto
+     */
+    public static function quoteSignatureFor(array $contexto): string
+    {
+        $config = $contexto['config'];
 
         return hash('sha256', (string) json_encode([
             'mode' => $config['mode'],
@@ -306,10 +368,11 @@ final class ShippingService
             'origin' => $config['origin_postal_code'],
             'sandbox' => $config['melhorenvio_sandbox'],
             'client' => $config['melhorenvio_client_id'],
+            'authorization' => $config['melhorenvio_authorization'],
             'connected' => $config['melhorenvio_connected'],
             'weight' => $config['default_weight'],
-            'state' => $uf,
-            'rate' => $this->rateFor($uf),
+            'state' => $contexto['state'],
+            'rate' => $contexto['rate'],
         ]));
     }
 
@@ -329,26 +392,44 @@ final class ShippingService
         int $subtotalCents,
         array $quoted
     ): ?array {
+        return $this->revalidatedOptionFrom(
+            $this->quoteContext($postalCode, $stateFallback),
+            $subtotalCents,
+            $quoted
+        );
+    }
+
+    /**
+     * A modalidade conferida com o mesmo retrato que assinou a cotação: a
+     * configuração e a taxa lidas juntas em `quoteContext()` valem para a
+     * assinatura e para remontar entrega e retirada, sem reler nada pela metade.
+     *
+     * @param array<string, mixed> $contexto
+     * @param array<string, mixed> $quoted opção gravada na cotação
+     *
+     * @return array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}|null
+     */
+    public function revalidatedOptionFrom(array $contexto, int $subtotalCents, array $quoted): ?array
+    {
         $chave = (string) ($quoted['key'] ?? '');
 
         if ($chave === '') {
             return null;
         }
 
-        $config = $this->settings();
+        $config = $contexto['config'];
+        $uf = (string) $contexto['state'];
 
         if ($chave === self::PICKUP) {
             return $this->pickupOptions($config)[0] ?? null;
         }
 
         if ($chave === self::DELIVERY) {
-            $uf = self::stateForCep($postalCode, $stateFallback);
-
             if (!in_array($uf, self::STATES, true)) {
                 return null;
             }
 
-            return $this->tableOptions($uf, $subtotalCents, $config)[0];
+            return $this->tableOptions($uf, $subtotalCents, $config, $contexto['rate'])[0];
         }
 
         // Transportadora do Melhor Envio: o preço é o da cotação.
@@ -672,9 +753,9 @@ final class ShippingService
      *
      * @return list<array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}>
      */
-    private function tableOptions(string $state, int $subtotalCents, array $config): array
+    private function tableOptions(string $state, int $subtotalCents, array $config, ?array $rate = null): array
     {
-        $taxa = $this->rates()[$state] ?? ['price_cents' => 0, 'min_days' => 0, 'max_days' => 0];
+        $taxa = $rate ?? ($this->rates()[$state] ?? ['price_cents' => 0, 'min_days' => 0, 'max_days' => 0]);
         $preco = max(0, (int) $taxa['price_cents']);
         $gratis = $config['free_from'] > 0 && $subtotalCents >= $config['free_from'];
         $precoFinal = $gratis ? 0 : $preco;

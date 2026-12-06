@@ -314,6 +314,35 @@ final class OrderTest extends TestCase
         $this->assertSame(10, $this->saldo());
     }
 
+    public function testInvalidQuoteSnapshotIsRejectedWithNoPersistentEffect(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $this->taxa('SP', 2500, 3, 7);
+
+        (new CouponService($this->pdo))->create([
+            'code' => 'TESTE10',
+            'kind' => 'percent',
+            'value' => '10',
+        ]);
+
+        // Retrato enviado, mas sem os campos que a conferência exige: não pode
+        // virar cotação nova, nem fechar pedido.
+        $resultado = $this->pedidos->place(
+            $usuario,
+            $endereco,
+            'entrega',
+            'TESTE10',
+            ['expires_at' => time() + 3600]
+        );
+
+        $this->assertStringContainsString('não confere com este checkout', (string) ($resultado['error'] ?? ''));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM stock_movements')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM coupon_redemptions')->fetchColumn());
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM cart_items')->fetchColumn());
+    }
+
     public function testSelectedDeliveryKeepsTheQuotedPrice(): void
     {
         [$usuario, $endereco] = $this->scenario();

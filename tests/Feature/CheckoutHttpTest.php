@@ -199,6 +199,41 @@ final class CheckoutHttpTest extends HttpTestCase
         $this->assertSame(10, $this->saldo());
     }
 
+    public function testCheckoutWithoutAQuoteInTheSessionIsSentBackToReview(): void
+    {
+        [, $endereco] = $this->scenario(10, 2);
+        $this->taxa('SP', 2500, 3, 7);
+
+        $cookie = $this->loginAsCustomer();
+
+        // Token da página do carrinho: o checkout nunca foi aberto, então não
+        // existe retrato da cotação para este endereço.
+        $carrinho = $this->page('/carrinho', $cookie);
+
+        $resposta = $this->request('POST', '/checkout', [
+            'address_id' => (string) $endereco,
+            'shipping' => 'entrega',
+            '_token' => $carrinho['csrf'],
+        ], [], $cookie);
+
+        $this->assertSame(303, $resposta['status']);
+        $this->assertSame('/checkout', $resposta['location']);
+
+        $pagina = $this->page('/checkout', $resposta['cookie']);
+
+        $this->assertSame(
+            'A cotação do frete não está mais no checkout. Confira o frete e finalize de novo.',
+            $this->flash($pagina['body'])
+        );
+        $this->assertSame(0, $this->quantidade('orders'));
+        $this->assertSame(0, $this->quantidade('stock_movements'));
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, $this->quantidade('cart_items'));
+
+        // A visita ao checkout cota de novo e já mostra o frete atual.
+        $this->assertStringContainsString('R$ 25,00', $pagina['body']);
+    }
+
     private function taxa(string $estado, int $preco, int $minimo, int $maximo): void
     {
         $consulta = $this->pdo->prepare(

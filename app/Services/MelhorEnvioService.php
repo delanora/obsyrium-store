@@ -40,6 +40,13 @@ final class MelhorEnvioService
 
     private const EXPIRES_KEY = 'shipping_melhorenvio_expires_at';
 
+    /**
+     * Identificação da autorização em uso (não é token): muda quando a conta é
+     * conectada de novo ou desconectada e fica igual na renovação dos tokens.
+     * Entra na chave do cache e na assinatura da cotação.
+     */
+    private const AUTHORIZATION_KEY = 'shipping_melhorenvio_authorization';
+
     private const CACHE_SECONDS = 21600;
 
     /** Limite de peso por volume aceito pelas transportadoras (kg). */
@@ -134,7 +141,7 @@ final class MelhorEnvioService
             return false;
         }
 
-        return $this->storeTokens($resposta);
+        return $this->storeTokens($resposta, true);
     }
 
     /**
@@ -184,9 +191,13 @@ final class MelhorEnvioService
         return null;
     }
 
+    /**
+     * Apaga os tokens e a identificação da autorização: as cotações guardadas
+     * antes da desconexão deixam de ser servidas na hora.
+     */
     public function disconnect(): void
     {
-        foreach ([self::ACCESS_KEY, self::REFRESH_KEY] as $nome) {
+        foreach ([self::ACCESS_KEY, self::REFRESH_KEY, self::AUTHORIZATION_KEY] as $nome) {
             $this->saveSetting($nome, '');
         }
 
@@ -227,13 +238,14 @@ final class MelhorEnvioService
             return [];
         }
 
-        // A chave separa ambiente e conta: preço negociado no sandbox (ou em
-        // outra conta do Melhor Envio) não pode ser servido para a produção, e
-        // o endereço da API entra junto para o servidor falso dos testes nunca
-        // colidir com uma cotação real.
+        // A chave separa ambiente, conta e autorização: preço negociado no
+        // sandbox (ou em outra conta, ou antes de reconectar o OAuth) não pode
+        // ser servido depois, e o endereço da API entra junto para o servidor
+        // falso dos testes nunca colidir com uma cotação real.
         $ambiente = ($config['melhorenvio_sandbox'] ?? false) ? 'sandbox' : 'producao';
         $chave = 'melhor-envio|' . $ambiente . '|' . $this->base($config)
             . '|' . (string) ($config['melhorenvio_client_id'] ?? '')
+            . '|' . $this->authorizationFingerprint()
             . '|' . $origem . '|' . $destino . '|' . $subtotalCents
             . '|' . md5((string) json_encode($products));
 
@@ -309,6 +321,28 @@ final class MelhorEnvioService
         $this->quoteExpiresAt = $this->cachePut($chave, $cotacoes, self::CACHE_SECONDS);
 
         return $cotacoes;
+    }
+
+    /**
+     * Identificação da autorização OAuth em uso — vazia quando não há conexão.
+     * É um id aleatório gravado na autorização, não um token.
+     */
+    public function authorizationId(): string
+    {
+        $consulta = $this->pdo->prepare('SELECT value FROM settings WHERE name = :nome LIMIT 1');
+        $consulta->execute([':nome' => self::AUTHORIZATION_KEY]);
+
+        return trim((string) ($consulta->fetchColumn() ?: ''));
+    }
+
+    /**
+     * Impressão da autorização para a chave do cache: muda com nova conexão ou
+     * desconexão e não muda na renovação dos tokens. Tokens e segredos nunca
+     * entram na chave.
+     */
+    public function authorizationFingerprint(): string
+    {
+        return hash('sha256', 'melhor-envio|autorizacao|' . $this->authorizationId());
     }
 
     public function hasToken(): bool
@@ -403,8 +437,9 @@ final class MelhorEnvioService
 
     /**
      * @param array<int|string, mixed> $tokens
+     * @param bool                     $newAuthorization autorização recém-conectada: roda o id
      */
-    private function storeTokens(array $tokens): bool
+    private function storeTokens(array $tokens, bool $newAuthorization = false): bool
     {
         $acesso = trim((string) ($tokens['access_token'] ?? ''));
 
@@ -423,6 +458,13 @@ final class MelhorEnvioService
 
         if ($renovacao !== '') {
             $this->saveSetting(self::REFRESH_KEY, Crypto::encrypt($renovacao, 'settings.secret'));
+        }
+
+        // Renovar o token mantém a autorização; conectar de novo (ou uma
+        // instalação antiga, sem identificação) gera outra, e as cotações
+        // anteriores deixam de ser servidas.
+        if ($newAuthorization || $this->authorizationId() === '') {
+            $this->saveSetting(self::AUTHORIZATION_KEY, bin2hex(random_bytes(16)));
         }
 
         return true;

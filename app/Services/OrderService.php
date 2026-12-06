@@ -120,7 +120,8 @@ final class OrderService
      * e pede que o cliente revise o checkout. Preço, total e frete nunca vêm do
      * navegador.
      *
-     * @param array<string, mixed>|null $quote retrato guardado na sessão pelo checkout
+     * @param array<string, mixed>|null $quote retrato guardado na sessão pelo checkout;
+     *        null só nas chamadas internas, que cotam na hora
      *
      * @return array{id: int, number: string}|array{error: string}
      */
@@ -148,9 +149,19 @@ final class OrderService
             return ['error' => 'Seu carrinho está vazio.'];
         }
 
-        // Sem retrato guardado (chamada direta, sem passar pela tela), cotamos
-        // agora — ainda fora da transação.
-        $cotacao = self::quoteSnapshot($quote) ?? $this->quoteForCheckout($userId, $addressId, $endereco, $itens)['quote'];
+        // Sem retrato guardado a chamada é interna (script, teste): cotamos
+        // agora, ainda fora da transação. Retrato enviado mas incompleto não
+        // vira cotação nova — é recusado como qualquer divergência.
+        if ($quote === null) {
+            $cotacao = $this->quoteForCheckout($userId, $addressId, $endereco, $itens)['quote'];
+        } else {
+            $cotacao = self::quoteSnapshot($quote);
+
+            if ($cotacao === null) {
+                return ['error' => 'A cotação do frete não confere com este checkout. Confira o frete e finalize de novo.'];
+            }
+        }
+
         $opcao = self::pickOption($cotacao['options'], $shippingKey);
 
         if ($opcao === null) {
@@ -193,12 +204,15 @@ final class OrderService
             }
 
             $frete = new ShippingService($this->pdo);
-            $assinatura = $frete->quoteSignature(
+
+            // Configuração e taxa lidas uma vez: o mesmo retrato que confere a
+            // assinatura remonta a modalidade, sem cotar de novo.
+            $contexto = $frete->quoteContext(
                 (string) $enderecoAtual['postal_code'],
                 (string) $enderecoAtual['state']
             );
 
-            if (!hash_equals((string) $cotacao['signature'], $assinatura)) {
+            if (!hash_equals((string) $cotacao['signature'], ShippingService::quoteSignatureFor($contexto))) {
                 $this->pdo->rollBack();
 
                 return ['error' => 'A configuração do frete mudou desde a cotação. Confira o checkout e finalize de novo.'];
@@ -206,12 +220,7 @@ final class OrderService
 
             // Modalidade conferida só com a tabela e as escolhas da loja: nada
             // de cotar de novo com registro travado.
-            $opcao = $frete->revalidatedOption(
-                (string) $enderecoAtual['postal_code'],
-                (string) $enderecoAtual['state'],
-                $subtotal,
-                $opcao
-            );
+            $opcao = $frete->revalidatedOptionFrom($contexto, $subtotal, $opcao);
 
             if ($opcao === null) {
                 $this->pdo->rollBack();
@@ -846,9 +855,9 @@ final class OrderService
     }
 
     /**
-     * Usa o retrato vindo da sessão só se ele tem tudo o que a conferência
-     * precisa; qualquer outra coisa faz o checkout cotar agora, fora da
-     * transação.
+     * Confere o formato do retrato vindo da sessão. Devolve null quando falta
+     * algum campo — o fechamento trata isso como retrato inválido, nunca como
+     * permissão para cotar de novo.
      *
      * @param array<string, mixed>|null $quote
      *

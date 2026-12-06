@@ -211,6 +211,42 @@ final class ShippingTest extends TestCase
         }
     }
 
+    public function testQuoteOptionsAndSignatureShareTheSameConfigurationSnapshot(): void
+    {
+        $this->taxa('SP', 2500, 3, 7);
+
+        $contexto = $this->frete->quoteContext('01001000', 'SP');
+
+        // A loja reajustou a tabela no meio da preparação da cotação.
+        $this->taxa('SP', 3900, 2, 4);
+
+        $opcoes = $this->frete->optionsFromContext($contexto, '01001000', 10000);
+
+        $this->assertSame(2500, $opcoes[0]['price_cents'], 'As opções saem do retrato lido no começo.');
+        $this->assertNotSame(
+            ShippingService::quoteSignatureFor($contexto),
+            $this->frete->quoteSignature('01001000', 'SP'),
+            'A cotação antiga não pode ser aceita com a configuração nova.'
+        );
+
+        $agora = $this->frete->quoteContext('01001000', 'SP');
+        $revalidada = $this->frete->revalidatedOptionFrom($agora, 10000, $opcoes[0]);
+
+        $this->assertNotNull($revalidada);
+        $this->assertSame(3900, $revalidada['price_cents'], 'O fechamento usa a tabela de agora.');
+    }
+
+    public function testQuoteSignatureFollowsTheOAuthAuthorization(): void
+    {
+        $this->taxa('SP', 2500, 3, 7);
+
+        $antes = $this->frete->quoteSignature('01001000', 'SP');
+
+        $this->configuracao('shipping_melhorenvio_authorization', 'autorizacao-nova');
+
+        $this->assertNotSame($antes, $this->frete->quoteSignature('01001000', 'SP'));
+    }
+
     private function taxa(string $estado, int $preco, int $minimo, int $maximo): void
     {
         $consulta = $this->pdo->prepare(
