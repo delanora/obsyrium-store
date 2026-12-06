@@ -15,6 +15,13 @@ namespace App\Support;
  */
 final class Price
 {
+    /**
+     * Reais aceitos na leitura de um valor digitado: até doze dígitos na parte
+     * inteira. Recusar acima disso evita que a conversão para centavos estoure
+     * o inteiro — e valores assim não são preço de loja.
+     */
+    private const MAX_REAIS_DIGITS = 12;
+
     public static function format(int $cents): string
     {
         return 'R$ ' . number_format($cents / 100, 2, ',', '.');
@@ -36,11 +43,19 @@ final class Price
             $limpo = str_replace(['.', ','], ['', '.'], $limpo);
         }
 
-        if (preg_match('/^\d+(\.\d{1,2})?$/', $limpo) !== 1) {
+        if (preg_match('/^(\d+)(?:\.(\d{1,2}))?$/', $limpo, $partes) !== 1) {
             return null;
         }
 
-        return (int) round(((float) $limpo) * 100);
+        $inteiros = ltrim($partes[1], '0');
+
+        if (strlen($inteiros) > self::MAX_REAIS_DIGITS) {
+            return null;
+        }
+
+        // Conversão inteira: os centavos vêm do texto, sem passar por ponto
+        // flutuante (que arredondaria "1,15" para 114 centavos).
+        return (int) $inteiros * 100 + (int) str_pad($partes[2] ?? '', 2, '0');
     }
 
     /**
@@ -136,14 +151,19 @@ final class Price
 
     /**
      * Valor com desconto percentual, em centavos. Arredonda para o centavo mais
-     * próximo, como a loja sempre anunciou o Pix; percentual fora de 0–100 é
-     * limitado antes da conta.
+     * próximo (meio para cima), como a loja sempre anunciou o Pix; percentual
+     * fora de 0–100 é limitado antes da conta.
+     *
+     * A conta é inteira: separa as centenas do valor para que o produto não
+     * estoure mesmo no maior preço suportado, e soma meio centavo para obter o
+     * mesmo arredondamento da regra anterior sem `round()` nem `float`.
      */
     public static function discounted(int $cents, int $percent): int
     {
-        $desconto = max(0, min(100, $percent));
+        $fator = 100 - max(0, min(100, $percent));
+        $valor = max(0, $cents);
 
-        return (int) round(max(0, $cents) * (100 - $desconto) / 100);
+        return intdiv($valor, 100) * $fator + intdiv(($valor % 100) * $fator + 50, 100);
     }
 
     public static function withDiscount(int $cents, int $percent): string

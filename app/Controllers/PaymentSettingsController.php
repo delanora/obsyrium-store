@@ -12,6 +12,7 @@ use App\Support\AdminRole;
 use App\Support\Auth;
 use App\Support\Csrf;
 use App\Support\Session;
+use RuntimeException;
 
 /**
  * Condições comerciais de pagamento no painel.
@@ -39,21 +40,27 @@ final class PaymentSettingsController
             return;
         }
 
-        $servico = new PaymentSettingsService(Connection::get());
-        $resultado = $servico->save($_POST);
+        $pdo = Connection::get();
+        $servico = new PaymentSettingsService($pdo);
+        $auditoria = new AuditService(new AuditLogRepository($pdo));
+
+        // A auditoria entra na mesma transação da gravação: se ela falhar, o
+        // serviço desfaz também as configurações e devolve o erro na tela.
+        $resultado = $servico->save($_POST, static function (array $anterior, array $novo) use ($servico, $auditoria): void {
+            if (Auth::admin() === null) {
+                throw new RuntimeException('Alteração de pagamentos sem administrador autenticado.');
+            }
+
+            foreach ($servico->changeRecords($anterior, $novo) as $registro) {
+                $auditoria->record('pagamentos.config', $registro, 'pagamentos', null);
+            }
+        });
 
         if ($resultado['errors'] !== []) {
             $this->render($admin, $resultado['errors'], $resultado['values']);
 
             return;
         }
-
-        (new AuditService(new AuditLogRepository(Connection::get())))->record(
-            'pagamentos.config',
-            $servico->describeChanges($resultado['previous'], $resultado['values']),
-            'pagamentos',
-            null
-        );
 
         Session::flash('success', 'Condições de pagamento salvas.');
 

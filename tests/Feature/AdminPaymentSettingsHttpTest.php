@@ -137,6 +137,44 @@ final class AdminPaymentSettingsHttpTest extends HttpTestCase
         $this->assertStringContainsString('Condições de pagamento salvas.', $this->flash($confirmacao['body']));
     }
 
+    public function testEveryChangedFieldIsAuditedWithoutTruncation(): void
+    {
+        $pagina = $this->page('/admin/pagamentos', $this->adminCookie);
+
+        $resposta = $this->request('POST', '/admin/pagamentos', $this->formulario([
+            'pix_enabled' => '0',
+            'pix_discount' => '99',
+            'max_installments' => '12',
+            'min_installment' => '999.999,99',
+            'stack_pix_coupon' => '0',
+            '_token' => $pagina['csrf'],
+        ]), [], $this->adminCookie);
+
+        $this->assertSame(303, $resposta['status']);
+
+        $registros = $this->pdo->query(
+            "SELECT description FROM admin_audit_logs WHERE action = 'pagamentos.config' ORDER BY id"
+        )->fetchAll(\PDO::FETCH_COLUMN);
+
+        $this->assertGreaterThanOrEqual(2, count($registros), 'Cinco mudanças não cabem numa linha só.');
+
+        $texto = implode(' ', array_map('strval', $registros));
+
+        foreach ([
+            'Desconto no Pix: ligado → desligado',
+            'Percentual do Pix: 5% → 99%',
+            'Máximo de parcelas: 3x → 12x',
+            'Parcela mínima: R$ 30,00 → R$ 999.999,99',
+            'Acumular Pix com cupom: ligado → desligado',
+        ] as $mudanca) {
+            $this->assertStringContainsString($mudanca, $texto);
+        }
+
+        foreach ($registros as $registro) {
+            $this->assertLessThanOrEqual(255, mb_strlen((string) $registro), 'Nada pode ser cortado pela coluna.');
+        }
+    }
+
     public function testInvalidValuesAreRejectedWithoutWritingOrAuditing(): void
     {
         $pagina = $this->page('/admin/pagamentos', $this->adminCookie);

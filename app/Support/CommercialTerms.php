@@ -28,6 +28,14 @@ final class CommercialTerms
 {
     private static ?self $request = null;
 
+    /**
+     * Versão das configurações que gerou o retrato guardado. Quando
+     * `PaymentSettingsService` invalida a leitura (ao salvar, por exemplo), o
+     * número muda e o retrato é descartado junto — uma única fonte de verdade
+     * para as duas memórias.
+     */
+    private static int $requestRevision = -1;
+
     public function __construct(
         public readonly bool $pixEnabled,
         public readonly int $pixDiscountPercent,
@@ -64,16 +72,28 @@ final class CommercialTerms
     }
 
     /**
-     * Configuração da requisição, lida do banco na primeira chamada.
+     * Configuração da requisição, lida do banco na primeira chamada. O retrato
+     * só é reaproveitado enquanto a versão das configurações for a mesma; um
+     * salvamento no meio da requisição o renova na chamada seguinte.
      */
     public static function forRequest(PDO $pdo): self
     {
-        return self::$request ??= self::fromSettings(PaymentSettingsService::current($pdo));
+        $revisao = PaymentSettingsService::revision();
+
+        if (self::$request !== null && self::$requestRevision === $revisao) {
+            return self::$request;
+        }
+
+        self::$request = self::fromSettings(PaymentSettingsService::current($pdo));
+        self::$requestRevision = PaymentSettingsService::revision();
+
+        return self::$request;
     }
 
     public static function forget(): void
     {
         self::$request = null;
+        self::$requestRevision = -1;
         PaymentSettingsService::forget();
     }
 

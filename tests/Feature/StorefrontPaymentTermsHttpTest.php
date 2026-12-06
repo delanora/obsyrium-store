@@ -30,6 +30,8 @@ final class StorefrontPaymentTermsHttpTest extends HttpTestCase
      */
     private function configurar(array $dados = []): void
     {
+        // O que interessa aqui é a vitrine; a auditoria do painel tem testes
+        // próprios. A gravação exige um auditor: o cenário não precisa dele.
         $resultado = (new PaymentSettingsService($this->pdo))->save($dados + [
             'pix_enabled' => '1',
             'pix_discount' => '5',
@@ -37,7 +39,8 @@ final class StorefrontPaymentTermsHttpTest extends HttpTestCase
             'max_installments' => '3',
             'min_installment' => '30,00',
             'stack_pix_coupon' => '1',
-        ]);
+        ], static function (): void {
+        });
 
         $this->assertSame([], $resultado['errors']);
         CommercialTerms::forget();

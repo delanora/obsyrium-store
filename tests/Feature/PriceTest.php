@@ -82,4 +82,59 @@ final class PriceTest extends TestCase
         $this->assertSame(0, Price::discounted(10000, 150), 'Percentual acima de 100 é limitado.');
         $this->assertSame(0, Price::discounted(0, 5));
     }
+
+    public function testIntegerRoundingMatchesThePreviousHalfUpRule(): void
+    {
+        foreach ([0, 1, 5, 33, 50, 99, 100] as $percentual) {
+            for ($centavos = 0; $centavos <= 2000; $centavos += 11) {
+                $this->assertSame(
+                    (int) round($centavos * (100 - $percentual) / 100),
+                    Price::discounted($centavos, $percentual),
+                    sprintf('%d centavos com %d%% de desconto.', $centavos, $percentual)
+                );
+            }
+        }
+    }
+
+    public function testDiscountRoundingAtTheBoundaryCents(): void
+    {
+        $this->assertSame(1, Price::discounted(1, 5), '0,95 centavo arredonda para 1.');
+        $this->assertSame(1, Price::discounted(1, 50), 'Meio centavo arredonda para cima.');
+        $this->assertSame(2, Price::discounted(3, 50), '1,5 centavo arredonda para 2.');
+        $this->assertSame(100, Price::discounted(199, 50));
+        $this->assertSame(9491, Price::discounted(9990, 5));
+        $this->assertSame(0, Price::discounted(1, 100));
+        $this->assertSame(99900, Price::discounted(99900, 0));
+    }
+
+    public function testDiscountDoesNotOverflowAtTheLargestSupportedValues(): void
+    {
+        $maior = Price::discounted(PHP_INT_MAX, 50);
+
+        $this->assertIsInt($maior);
+        $this->assertGreaterThan(0, $maior);
+
+        $this->assertSame(100_000_000, Price::discounted(200_000_000, 50));
+        $this->assertSame(
+            95_000_000,
+            Price::discounted(100_000_000, 5),
+            'O teto de parcela mínima continua com a mesma conta.'
+        );
+    }
+
+    public function testMoneyParsingIsExactAndRejectsExcessiveInput(): void
+    {
+        $this->assertSame(115, Price::parse('1,15'));
+        $this->assertSame(29, Price::parse('0,29'));
+        $this->assertSame(4990, Price::parse('49,90'));
+        $this->assertSame(123456, Price::parse('1.234,56'));
+        $this->assertSame(0, Price::parse(''));
+        $this->assertSame(100_000_000, Price::parse('1000000,00'));
+
+        $this->assertNull(Price::parse('1000000000000,00'), 'Mais de doze dígitos não é preço.');
+        $this->assertNull(Price::parse('100000000000000000000,00'));
+        $this->assertNull(Price::parse('30,001'));
+        $this->assertNull(Price::parse('1e6'));
+        $this->assertNull(Price::parse('-10,00'));
+    }
 }

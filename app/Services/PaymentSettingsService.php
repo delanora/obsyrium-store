@@ -84,8 +84,28 @@ final class PaymentSettingsService
     /** Teto de valor aceito no formulário: R$ 1.000.000,00 em centavos. */
     public const MAX_MONEY_CENTS = 100_000_000;
 
+    /**
+     * Teto de uma linha de auditoria. A coluna `description` guarda 255
+     * caracteres e `AuditService::record()` corta o excedente: ficar abaixo do
+     * limite garante que nenhuma mudança se perca no corte.
+     */
+    public const AUDIT_DESCRIPTION_MAX = 150;
+
+    public const AUDIT_PREFIX = 'Pagamentos: ';
+
+    public const SAVE_ERROR = 'Não foi possível salvar as condições de pagamento. Tente de novo em instantes.';
+
+    public const AUDIT_ERROR = 'Não foi possível registrar a alteração na auditoria e nada foi salvo. Tente de novo em instantes.';
+
     /** @var array<string, bool|int>|null */
     private static ?array $memo = null;
+
+    /**
+     * Contador de invalidações. `CommercialTerms` compara este número para
+     * saber se o retrato que guardou ainda vale: a memória do serviço e o
+     * retrato da requisição são descartados sempre juntos.
+     */
+    private static int $revision = 0;
 
     public function __construct(private readonly PDO $pdo)
     {
@@ -111,6 +131,12 @@ final class PaymentSettingsService
     public static function forget(): void
     {
         self::$memo = null;
+        self::$revision++;
+    }
+
+    public static function revision(): int
+    {
+        return self::$revision;
     }
 
     /**
@@ -131,16 +157,24 @@ final class PaymentSettingsService
 
     /**
      * Valida o formulário inteiro antes de qualquer escrita e grava as seis
-     * chaves numa única instrução, dentro de uma transação: ou tudo entra, ou
+     * chaves numa única transação, junto com a auditoria: ou tudo entra, ou
      * nada muda.
      *
+     * A leitura anterior acontece dentro da transação e com as linhas
+     * bloqueadas (`SELECT ... FOR UPDATE`). As chaves ausentes são criadas com
+     * os padrões antes do bloqueio, para que a primeira configuração também
+     * seja serializada — sem isso, duas telas abertas numa instalação nova
+     * gravariam em paralelo e a segunda auditoria não veria a primeira.
+     *
      * @param array<string, mixed> $dados
+     * @param callable(array<string, bool|int>, array<string, bool|int>): void $auditor
+     *        Registra a alteração na mesma transação; qualquer erro dele desfaz
+     *        também a gravação das configurações.
      *
      * @return array{errors: list<string>, values: array<string, bool|int>, previous: array<string, bool|int>}
      */
-    public function save(array $dados): array
+    public function save(array $dados, callable $auditor): array
     {
-        $anterior = $this->settings();
         $erros = [];
 
         $valores = [
@@ -157,12 +191,22 @@ final class PaymentSettingsService
         }
 
         if ($erros !== []) {
-            return ['errors' => $erros, 'values' => $valores, 'previous' => $anterior];
+            return ['errors' => $erros, 'values' => $valores, 'previous' => $this->settings()];
         }
+
+        $anterior = null;
+        $auditando = false;
 
         try {
             $this->pdo->beginTransaction();
+
+            $anterior = $this->lockedSettings();
             $this->store($valores);
+
+            $auditando = true;
+            $auditor($anterior, $valores);
+            $auditando = false;
+
             $this->pdo->commit();
         } catch (Throwable $erro) {
             if ($this->pdo->inTransaction()) {
@@ -170,24 +214,31 @@ final class PaymentSettingsService
             }
 
             return [
-                'errors' => ['Não foi possível salvar as condições de pagamento. Tente de novo em instantes.'],
+                'errors' => [$auditando ? self::AUDIT_ERROR : self::SAVE_ERROR],
                 'values' => $valores,
-                'previous' => $anterior,
+                'previous' => $anterior ?? self::DEFAULTS,
             ];
         }
 
         self::forget();
 
-        return ['errors' => [], 'values' => $this->settings(), 'previous' => $anterior];
+        // Os valores devolvidos são os que a própria transação gravou: nada é
+        // relido depois do commit, então a auditoria não descreve um estado
+        // que outra requisição já tenha mudado.
+        return ['errors' => [], 'values' => $valores, 'previous' => $anterior ?? self::DEFAULTS];
     }
 
     /**
-     * Texto do que mudou, para a auditoria: "Percentual do Pix: 5% → 10%".
+     * Linhas da auditoria: cada mudança fica inteira e o conjunto é dividido
+     * em registros que cabem na coluna de 255 caracteres, para que o corte de
+     * `AuditService::record()` não omita nenhuma alteração.
      *
      * @param array<string, bool|int> $anterior
      * @param array<string, bool|int> $novo
+     *
+     * @return list<string>
      */
-    public function describeChanges(array $anterior, array $novo): string
+    public function changeRecords(array $anterior, array $novo): array
     {
         $partes = [];
 
@@ -199,7 +250,29 @@ final class PaymentSettingsService
             $partes[] = sprintf('%s: %s → %s', $rotulo, $this->exibir($campo, $anterior[$campo] ?? null), $this->exibir($campo, $novo[$campo] ?? null));
         }
 
-        return $partes === [] ? 'Condições de pagamento salvas sem alteração' : 'Pagamentos: ' . implode('; ', $partes);
+        if ($partes === []) {
+            return ['Condições de pagamento salvas sem alteração'];
+        }
+
+        $registros = [];
+        $atual = '';
+
+        foreach ($partes as $parte) {
+            $candidato = $atual === '' ? $parte : $atual . '; ' . $parte;
+
+            if ($atual !== '' && mb_strlen(self::AUDIT_PREFIX . $candidato) > self::AUDIT_DESCRIPTION_MAX) {
+                $registros[] = self::AUDIT_PREFIX . $atual;
+                $atual = $parte;
+
+                continue;
+            }
+
+            $atual = $candidato;
+        }
+
+        $registros[] = self::AUDIT_PREFIX . $atual;
+
+        return $registros;
     }
 
     private function exibir(string $campo, bool|int|null $valor): string
@@ -354,9 +427,52 @@ final class PaymentSettingsService
     }
 
     /**
+     * Valores atuais, lidos dentro da transação e com as seis linhas
+     * bloqueadas até o fim dela.
+     *
+     * O `INSERT IGNORE` cria as chaves ausentes com o padrão — o mesmo valor
+     * que `settings()` já devolvia — para que exista uma linha a bloquear também
+     * na primeira configuração. Se a transação falhar, esse padrão desaparece
+     * junto com o resto.
+     *
+     * @return array<string, bool|int>
+     */
+    private function lockedSettings(): array
+    {
+        $this->write(self::DEFAULTS, true);
+
+        $chaves = array_values(self::KEYS);
+        $consulta = $this->pdo->prepare(
+            'SELECT name, value FROM settings WHERE name IN ('
+            . implode(', ', array_fill(0, count($chaves), '?'))
+            . ') FOR UPDATE'
+        );
+        $consulta->execute($chaves);
+
+        $linhas = [];
+
+        foreach ($consulta->fetchAll() as $linha) {
+            $linhas[(string) $linha['name']] = (string) $linha['value'];
+        }
+
+        return $this->hidratar($linhas);
+    }
+
+    /**
      * @param array<string, bool|int> $valores
      */
     private function store(array $valores): void
+    {
+        $this->write($valores, false);
+    }
+
+    /**
+     * Grava as seis chaves numa instrução. Com `$ignorar`, as existentes ficam
+     * como estão: é o que materializa os padrões antes do bloqueio.
+     *
+     * @param array<string, bool|int> $valores
+     */
+    private function write(array $valores, bool $ignorar): void
     {
         $partes = [];
         $parametros = [];
@@ -368,9 +484,12 @@ final class PaymentSettingsService
             $parametros[':' . $indice] = (string) (int) $valores[$campo];
         }
 
-        $this->pdo->prepare(
-            'INSERT INTO settings (name, value) VALUES ' . implode(', ', $partes)
-            . ' ON DUPLICATE KEY UPDATE value = VALUES(value)'
-        )->execute($parametros);
+        $instrucao = ($ignorar ? 'INSERT IGNORE' : 'INSERT') . ' INTO settings (name, value) VALUES ' . implode(', ', $partes);
+
+        if (!$ignorar) {
+            $instrucao .= ' ON DUPLICATE KEY UPDATE value = VALUES(value)';
+        }
+
+        $this->pdo->prepare($instrucao)->execute($parametros);
     }
 }

@@ -112,6 +112,50 @@ final class CommercialTermsTest extends TestCase
         $this->assertSame(PaymentSettingsService::DEFAULTS['pix_discount'], $primeiro->pixDiscountPercent);
     }
 
+    public function testSavedConfigurationRefreshesTheTermsInTheSameRequest(): void
+    {
+        PaymentSettingsService::forget();
+
+        $pdo = RecordingPdo::forTestDatabase();
+        $antes = CommercialTerms::forRequest($pdo);
+
+        $this->assertSame(5, $antes->pixDiscountPercent);
+
+        $resultado = (new PaymentSettingsService($pdo))->save([
+            'pix_enabled' => '1',
+            'pix_discount' => '12',
+            'card_enabled' => '1',
+            'max_installments' => '3',
+            'min_installment' => '30,00',
+            'stack_pix_coupon' => '1',
+        ], static function (): void {
+        });
+
+        $this->assertSame([], $resultado['errors']);
+
+        $depois = CommercialTerms::forRequest($pdo);
+
+        $this->assertNotSame($antes, $depois, 'O salvamento invalida o retrato da requisição.');
+        $this->assertSame(12, $depois->pixDiscountPercent);
+        $this->assertSame(8800, $depois->pixCents(10000));
+
+        // E a leitura renovada volta a valer para a requisição inteira.
+        $leituras = count(array_filter(
+            $pdo->statements(),
+            static fn (array $consulta): bool => stripos($consulta['sql'], 'FROM settings') !== false
+        ));
+
+        CommercialTerms::forRequest($pdo);
+        CommercialTerms::forRequest($pdo);
+
+        $depoisDasLeituras = count(array_filter(
+            $pdo->statements(),
+            static fn (array $consulta): bool => stripos($consulta['sql'], 'FROM settings') !== false
+        ));
+
+        $this->assertSame($leituras, $depoisDasLeituras, 'Sem nova consulta depois de renovado.');
+    }
+
     public function testFixedProviderRulesComeFromTheService(): void
     {
         $termos = $this->termos();
