@@ -122,6 +122,8 @@ final class OrderService
      *
      * @param array<string, mixed>|null $quote retrato guardado na sessão pelo checkout;
      *        null só nas chamadas internas, que cotam na hora
+     * @param string|null $intent identificador opaco da renderização que gerou
+     *        o retrato; um formulário de outra aba não fecha o pedido
      *
      * @return array{id: int, number: string}|array{error: string}
      */
@@ -130,7 +132,8 @@ final class OrderService
         int $addressId,
         string $shippingKey = '',
         string $couponCode = '',
-        ?array $quote = null
+        ?array $quote = null,
+        ?string $intent = null
     ): array {
         if ($userId <= 0) {
             return ['error' => 'Entre na sua conta para finalizar a compra.'];
@@ -153,13 +156,27 @@ final class OrderService
         // agora, ainda fora da transação. Retrato enviado mas incompleto não
         // vira cotação nova — é recusado como qualquer divergência.
         if ($quote === null) {
-            $cotacao = $this->quoteForCheckout($userId, $addressId, $endereco, $itens)['quote'];
+            // Chamada interna sem retrato: a cotação nasce agora, já com o
+            // cupom que será conferido, para os valores apresentados baterem.
+            $cotacao = $this->quoteForCheckout(
+                $userId,
+                $addressId,
+                $endereco,
+                $itens,
+                $this->couponForQuote($userId, $couponCode, self::subtotalOf($itens))
+            )['quote'];
         } else {
             $cotacao = self::quoteSnapshot($quote);
 
             if ($cotacao === null) {
                 return ['error' => 'A cotação do frete não confere com este checkout. Confira o frete e finalize de novo.'];
             }
+        }
+
+        // O retrato carrega um id opaco da renderização que o originou: um
+        // formulário de outra aba, ou de uma página já refeita, não fecha.
+        if ($intent !== null && !hash_equals((string) $cotacao['token'], $intent)) {
+            return ['error' => 'Este checkout está desatualizado. Confira o frete e o total e finalize de novo.'];
         }
 
         $opcao = self::pickOption($cotacao['options'], $shippingKey);
@@ -261,6 +278,17 @@ final class OrderService
                 $desconto = $avaliacao['discount_cents'];
             }
 
+            // O que o cliente viu tem de ser o que será gravado: cupom trocado
+            // em outra aba, desconto ou total diferente derubam o pedido antes
+            // de qualquer gravação — nada de cupom consumido ou estoque baixado.
+            $erroValores = self::valuesChanged($cotacao, $subtotal, $desconto, $cupom, $opcao);
+
+            if ($erroValores !== null) {
+                $this->pdo->rollBack();
+
+                return ['error' => $erroValores];
+            }
+
             [$orderId, $numero] = $this->insertOrder($userId, $enderecoAtual, $subtotal, $pecas, $opcao, $desconto, $cupom);
             $this->insertItems($orderId, $itens);
             $this->debitStock($itens, $orderId, $numero);
@@ -296,8 +324,14 @@ final class OrderService
      *     quote: array<string, mixed>
      * }
      */
-    public function quoteForCheckout(int $userId, int $addressId, array $endereco, array $itens): array
-    {
+    public function quoteForCheckout(
+        int $userId,
+        int $addressId,
+        array $endereco,
+        array $itens,
+        ?array $coupon = null,
+        ?string $token = null
+    ): array {
         $subtotal = self::subtotalOf($itens);
         $cotacao = (new ShippingService($this->pdo))->quoteForCheckout(
             (string) ($endereco['postal_code'] ?? ''),
@@ -305,6 +339,20 @@ final class OrderService
             $itens,
             (string) ($endereco['state'] ?? '')
         );
+
+        $codigo = $coupon === null ? '' : trim((string) ($coupon['code'] ?? ''));
+        $desconto = $coupon === null ? 0 : Price::discount($subtotal, (int) ($coupon['discount_cents'] ?? 0));
+
+        // Total de cada modalidade como o cliente vê na tela: o fechamento
+        // confere exatamente estes números antes de gravar o pedido.
+        $frete = [];
+
+        foreach ($cotacao['options'] as $opcao) {
+            $frete[(string) $opcao['key']] = [
+                'price_cents' => (int) $opcao['price_cents'],
+                'total_cents' => Price::total($subtotal, $desconto, (int) $opcao['price_cents']),
+            ];
+        }
 
         return [
             'options' => $cotacao['options'],
@@ -319,7 +367,36 @@ final class OrderService
                 'signature' => $cotacao['signature'],
                 'expires_at' => $cotacao['expires_at'],
                 'options' => $cotacao['options'],
+                'coupon_code' => $codigo,
+                'discount_cents' => $desconto,
+                'shipping' => $frete,
+                'token' => $token !== null && $token !== '' ? $token : bin2hex(random_bytes(16)),
             ],
+        ];
+    }
+
+    /**
+     * Cupom que uma cotação interna deve considerar. A avaliação aqui é só
+     * para os valores do retrato; quem decide no fechamento é o `evaluate()`
+     * travado, dentro da transação.
+     *
+     * @return array{code: string, discount_cents: int}|null
+     */
+    private function couponForQuote(int $userId, string $couponCode, int $subtotal): ?array
+    {
+        if (trim($couponCode) === '') {
+            return null;
+        }
+
+        $avaliacao = (new CouponService($this->pdo))->evaluate($couponCode, $userId, $subtotal);
+
+        if (isset($avaliacao['error'])) {
+            return null;
+        }
+
+        return [
+            'code' => (string) $avaliacao['coupon']['code'],
+            'discount_cents' => (int) $avaliacao['discount_cents'],
         ];
     }
 
@@ -869,7 +946,10 @@ final class OrderService
             return null;
         }
 
-        $campos = ['user_id', 'address_id', 'address', 'items', 'subtotal_cents', 'postal_code', 'state', 'signature', 'expires_at', 'options'];
+        $campos = [
+            'user_id', 'address_id', 'address', 'items', 'subtotal_cents', 'postal_code', 'state',
+            'signature', 'expires_at', 'options', 'coupon_code', 'discount_cents', 'shipping', 'token',
+        ];
 
         foreach ($campos as $campo) {
             if (!array_key_exists($campo, $quote)) {
@@ -877,7 +957,53 @@ final class OrderService
             }
         }
 
-        return is_array($quote['options']) ? $quote : null;
+        if (!is_array($quote['options'])
+            || !is_array($quote['shipping'])
+            || !is_string($quote['token'])
+            || $quote['token'] === ''
+        ) {
+            return null;
+        }
+
+        return $quote;
+    }
+
+    /**
+     * O cupom, o desconto e o total apresentados batem com os recalculados no
+     * fechamento? Devolve a mensagem de recusa, ou null quando tudo confere.
+     *
+     * @param array<string, mixed>      $cotacao
+     * @param array<string, mixed>|null $cupom
+     * @param array<string, mixed>      $opcao
+     */
+    private static function valuesChanged(
+        array $cotacao,
+        int $subtotal,
+        int $desconto,
+        ?array $cupom,
+        array $opcao
+    ): ?string {
+        $codigo = $cupom === null ? '' : (string) $cupom['code'];
+
+        if ((string) $cotacao['coupon_code'] !== $codigo) {
+            return 'O cupom do pedido mudou desde o checkout. Confira o cupom e finalize de novo.';
+        }
+
+        if ((int) $cotacao['discount_cents'] !== $desconto) {
+            return 'O desconto do pedido mudou desde o checkout. Confira o cupom e finalize de novo.';
+        }
+
+        $apresentado = $cotacao['shipping'][(string) $opcao['key']] ?? null;
+        $total = Price::total($subtotal, $desconto, (int) $opcao['price_cents']);
+
+        if (!is_array($apresentado)
+            || (int) ($apresentado['price_cents'] ?? -1) !== (int) $opcao['price_cents']
+            || (int) ($apresentado['total_cents'] ?? -1) !== $total
+        ) {
+            return 'O total do pedido mudou desde o checkout. Confira os valores e finalize de novo.';
+        }
+
+        return null;
     }
 
     /**
@@ -937,13 +1063,7 @@ final class OrderService
      */
     private static function subtotalOf(array $itens): int
     {
-        $total = 0;
-
-        foreach ($itens as $item) {
-            $total += (int) $item['price_cents'] * (int) $item['quantity'];
-        }
-
-        return $total;
+        return Price::subtotal($itens);
     }
 
     /**
@@ -1290,7 +1410,7 @@ final class OrderService
         $consulta->bindValue(':subtotal', $subtotal, PDO::PARAM_INT);
         $consulta->bindValue(':frete', $frete, PDO::PARAM_INT);
         $consulta->bindValue(':desconto', $desconto, PDO::PARAM_INT);
-        $consulta->bindValue(':total', max(0, $subtotal - $desconto) + $frete, PDO::PARAM_INT);
+        $consulta->bindValue(':total', Price::total($subtotal, $desconto, $frete), PDO::PARAM_INT);
 
         if ($cupom === null) {
             $consulta->bindValue(':coupon_id', null, PDO::PARAM_NULL);
@@ -1368,7 +1488,7 @@ final class OrderService
             $consulta->bindValue(':sku', (string) $item['sku']);
             $consulta->bindValue(':preco', $preco, PDO::PARAM_INT);
             $consulta->bindValue(':quantidade', $quantidade, PDO::PARAM_INT);
-            $consulta->bindValue(':linha', $preco * $quantidade, PDO::PARAM_INT);
+            $consulta->bindValue(':linha', Price::lineTotal($preco, $quantidade), PDO::PARAM_INT);
             $consulta->execute();
         }
     }

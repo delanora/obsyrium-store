@@ -23,11 +23,8 @@ use App\Support\Price;
  */
 
 $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
-// Total do carrinho: preço unitário vezes a quantidade de cada linha.
-$totalCentavos = array_sum(array_map(
-    static fn (array $item): int => (int) $item['price_cents'] * (int) $item['quantity'],
-    $itens
-));
+// Total do carrinho: a mesma conta do servidor, em centavos inteiros.
+$totalCentavos = Price::subtotal($itens);
 ?>
 <section class="cart-page">
 	<div class="container">

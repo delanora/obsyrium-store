@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Support;
 
 /*
- * Formatação de valores monetários guardados em centavos.
+ * Valores monetários guardados em centavos: formatação, cálculo de linha,
+ * subtotal, desconto e total do pedido. Toda a conta é feita com inteiros —
+ * ponto flutuante só aparece na formatação para leitura.
  */
 final class Price
 {
@@ -44,12 +46,95 @@ final class Price
         return (int) round(((float) $limpo) * 100);
     }
 
+    /**
+     * Valor de uma linha do carrinho: preço unitário vezes a quantidade.
+     */
+    public static function lineTotal(int $unitCents, int $quantity): int
+    {
+        if ($unitCents <= 0 || $quantity <= 0) {
+            return 0;
+        }
+
+        return $unitCents * $quantity;
+    }
+
+    /**
+     * Subtotal das peças: soma das linhas, em centavos. Cada item precisa de
+     * `price_cents` e `quantity`.
+     *
+     * @param array<int|string, array<string, mixed>> $items
+     */
+    public static function subtotal(array $items): int
+    {
+        $total = 0;
+
+        foreach ($items as $item) {
+            $total += self::lineTotal((int) ($item['price_cents'] ?? 0), (int) ($item['quantity'] ?? 0));
+        }
+
+        return $total;
+    }
+
+    /**
+     * Desconto aplicado às peças: nunca negativo nem maior que o subtotal.
+     */
+    public static function discount(int $subtotalCents, int $discountCents): int
+    {
+        return max(0, min(max(0, $subtotalCents), $discountCents));
+    }
+
+    /**
+     * Base do pedido: peças menos o desconto do cupom, que incide só nos
+     * produtos e nunca no frete.
+     */
+    public static function base(int $subtotalCents, int $discountCents): int
+    {
+        return max(0, $subtotalCents) - self::discount($subtotalCents, $discountCents);
+    }
+
+    /**
+     * Total do pedido: `max(0, subtotal - desconto) + frete`.
+     */
+    public static function total(int $subtotalCents, int $discountCents, int $shippingCents): int
+    {
+        return self::base($subtotalCents, $discountCents) + max(0, $shippingCents);
+    }
+
+    /**
+     * Centavos de cada parcela: o resto da divisão é distribuído nas primeiras,
+     * então a soma bate exatamente com o preço anunciado.
+     *
+     * @return list<int>
+     */
+    public static function installmentParts(int $cents, int $times): array
+    {
+        $total = max(0, $cents);
+        $quantidade = max(1, $times);
+        $base = intdiv($total, $quantidade);
+        $resto = $total % $quantidade;
+        $partes = [];
+
+        for ($i = 0; $i < $quantidade; $i++) {
+            $partes[] = $base + ($i < $resto ? 1 : 0);
+        }
+
+        return $partes;
+    }
+
     public static function installment(int $cents, int $times): string
     {
-        // Arredonda para cima para o total das parcelas não ficar abaixo do preço.
-        $parcela = (int) ceil($cents / $times);
+        $quantidade = max(1, $times);
+        $partes = self::installmentParts($cents, $quantidade);
+        $menor = min($partes);
+        $maior = max($partes);
 
-        return sprintf('%dx de %s sem juros', $times, self::format($parcela));
+        // Parcelas diferentes aparecem como faixa: dizer "3x de R$ 33,33"
+        // quando uma delas é R$ 33,34 prometeria o que a loja não cobra.
+        if ($menor === $maior) {
+            return sprintf('%dx de %s sem juros', $quantidade, self::format($maior));
+        }
+
+        return sprintf('%dx de %s a %s sem juros', $quantidade, self::format($menor), self::format($maior));
     }
 
     public static function withDiscount(int $cents, int $percent): string

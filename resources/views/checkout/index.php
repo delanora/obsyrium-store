@@ -24,6 +24,7 @@ use App\Support\Price;
  * @var string $checkoutEntrega
  * @var array<string, mixed>|null $checkoutCupom
  * @var int $checkoutDesconto
+ * @var string $checkoutToken id opaco da renderização, conferido no fechamento
  * @var array<int, list<array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}>> $checkoutFrete
  */
 
@@ -51,6 +52,7 @@ $freteCentavos = $freteAtual['price_cents'] ?? 0;
 	class="checkout"
 	data-checkout-subtotal="<?= (int) $checkoutSubtotalCents ?>"
 	data-checkout-discount="<?= (int) $checkoutDesconto ?>"
+	data-checkout-base="<?= Price::base($checkoutSubtotalCents, $checkoutDesconto) ?>"
 >
 	<div class="container checkout__inner">
 		<header class="checkout__header">
@@ -74,7 +76,7 @@ $freteCentavos = $freteAtual['price_cents'] ?? 0;
 									<p class="checkout-item__meta">Tamanho <?= $escape((string) $item['size']) ?> · <?= (int) $item['quantity'] ?> <?= (int) $item['quantity'] === 1 ? 'unidade' : 'unidades' ?></p>
 								</div>
 
-								<p class="checkout-item__price"><?= $escape(Price::format((int) $item['price_cents'] * (int) $item['quantity'])) ?></p>
+								<p class="checkout-item__price"><?= $escape(Price::format(Price::lineTotal((int) $item['price_cents'], (int) $item['quantity']))) ?></p>
 							</li>
 						<?php endforeach; ?>
 					</ul>
@@ -92,6 +94,7 @@ $freteCentavos = $freteAtual['price_cents'] ?? 0;
 					<?php else: ?>
 						<form class="checkout-addresses" action="/checkout" method="post">
 							<?= Csrf::field() ?>
+							<input type="hidden" name="checkout_token" value="<?= $escape($checkoutToken) ?>">
 
 							<ul class="checkout-addresses__list">
 								<?php foreach ($checkoutEnderecos as $endereco): ?>
@@ -133,6 +136,7 @@ $freteCentavos = $freteAtual['price_cents'] ?? 0;
 														value="<?= $escape($opcao['key']) ?>"
 														data-address="<?= $idEndereco ?>"
 														data-price="<?= (int) $opcao['price_cents'] ?>"
+														data-total="<?= Price::total($checkoutSubtotalCents, $checkoutDesconto, (int) $opcao['price_cents']) ?>"
 														data-price-label="<?= $escape($opcao['price_label']) ?>"
 														<?= $escolhida ? ' checked' : '' ?>
 													>
@@ -237,7 +241,7 @@ $freteCentavos = $freteAtual['price_cents'] ?? 0;
 
 					<div class="checkout-summary__row checkout-summary__row--total">
 						<dt>Total</dt>
-						<dd><strong id="checkout-total-value"><?= $escape(Price::format(max(0, $checkoutSubtotalCents - $checkoutDesconto) + $freteCentavos)) ?></strong></dd>
+						<dd><strong id="checkout-total-value"><?= $escape(Price::format(Price::total($checkoutSubtotalCents, $checkoutDesconto, $freteCentavos))) ?></strong></dd>
 					</div>
 				</dl>
 

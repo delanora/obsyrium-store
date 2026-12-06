@@ -195,6 +195,20 @@ abstract class HttpTestCase extends TestCase
         return $achado[1];
     }
 
+    /**
+     * Id opaco da renderização do checkout, enviado junto com o pedido.
+     */
+    protected function checkoutTokenOf(string $html): string
+    {
+        $this->assertSame(
+            1,
+            preg_match('/name="checkout_token" value="([a-f0-9]{32})"/', $html, $achado),
+            'Token do checkout não encontrado na página.'
+        );
+
+        return $achado[1];
+    }
+
     protected function flash(string $html): string
     {
         $this->assertSame(1, preg_match('/<p class="flash__message">(.*?)<\/p>/s', $html, $achado), 'Aviso não encontrado na página.');

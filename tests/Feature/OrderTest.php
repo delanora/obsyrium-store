@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Repositories\AddressRepository;
 use App\Services\CouponService;
 use App\Services\OrderService;
+use App\Support\Price;
 use Tests\Support\Fixtures;
 use Tests\Support\RecordingPdo;
 use Tests\Support\TestCase;
@@ -343,6 +344,108 @@ final class OrderTest extends TestCase
         $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM cart_items')->fetchColumn());
     }
 
+    public function testPersistedTotalsAndItemsMatchWhatWasPresented(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $this->taxa('SP', 2590, 2, 6);
+        $this->configuracao('shipping_pickup_enabled', '1');
+
+        (new CouponService($this->pdo))->create([
+            'code' => 'DEZ',
+            'kind' => 'percent',
+            'value' => '10',
+        ]);
+
+        $cotacao = $this->cotacao($usuario, $endereco, ['code' => 'DEZ', 'discount_cents' => 1980]);
+
+        // O retrato traz o total de cada modalidade exatamente como na tela:
+        // entrega paga 180,00 + 25,90; retirada paga só as peças.
+        $this->assertSame(2590, $cotacao['shipping']['entrega']['price_cents']);
+        $this->assertSame(20410, $cotacao['shipping']['entrega']['total_cents']);
+        $this->assertSame(0, $cotacao['shipping']['retirada']['price_cents']);
+        $this->assertSame(17820, $cotacao['shipping']['retirada']['total_cents']);
+
+        $pedido = $this->pedidos->place($usuario, $endereco, 'entrega', 'DEZ', $cotacao, $cotacao['token']);
+
+        $this->assertArrayNotHasKey('error', $pedido, (string) ($pedido['error'] ?? ''));
+
+        $linha = $this->pdo->query(
+            'SELECT subtotal_cents, discount_cents, shipping_cents, total_cents FROM orders LIMIT 1'
+        )->fetch();
+
+        $this->assertIsArray($linha);
+        $this->assertSame(19800, (int) $linha['subtotal_cents']);
+        $this->assertSame(1980, (int) $linha['discount_cents']);
+        $this->assertSame(2590, (int) $linha['shipping_cents']);
+        $this->assertSame(20410, (int) $linha['total_cents']);
+        $this->assertSame(
+            Price::total((int) $linha['subtotal_cents'], (int) $linha['discount_cents'], (int) $linha['shipping_cents']),
+            (int) $linha['total_cents']
+        );
+        $this->assertSame(
+            (int) $linha['subtotal_cents'],
+            (int) $this->pdo->query('SELECT SUM(line_total_cents) FROM order_items')->fetchColumn(),
+            'A soma dos itens persistidos tem de ser o subtotal.'
+        );
+    }
+
+    public function testDiscountChangedBetweenPresentationAndConfirmationIsRejected(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+
+        (new CouponService($this->pdo))->create([
+            'code' => 'DEZ',
+            'kind' => 'percent',
+            'value' => '10',
+        ]);
+
+        $cotacao = $this->cotacao($usuario, $endereco, ['code' => 'DEZ', 'discount_cents' => 1980]);
+
+        $this->pdo->exec("UPDATE coupons SET value = 50 WHERE code = 'DEZ'");
+
+        $resultado = $this->pedidos->place($usuario, $endereco, '', 'DEZ', $cotacao, $cotacao['token']);
+
+        $this->assertStringContainsString('desconto do pedido mudou', (string) ($resultado['error'] ?? ''));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM coupon_redemptions')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM stock_movements')->fetchColumn());
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM cart_items')->fetchColumn());
+    }
+
+    public function testPresentedTotalDivergenceIsRejected(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $this->taxa('SP', 2590, 2, 6);
+
+        $cotacao = $this->cotacao($usuario, $endereco);
+
+        // Um total diferente do que o cliente viu não pode ser gravado.
+        $cotacao['shipping']['entrega']['total_cents'] -= 100;
+
+        $resultado = $this->pedidos->place($usuario, $endereco, 'entrega', '', $cotacao, $cotacao['token']);
+
+        $this->assertStringContainsString('total do pedido mudou', (string) ($resultado['error'] ?? ''));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM stock_movements')->fetchColumn());
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM cart_items')->fetchColumn());
+    }
+
+    public function testFormFromAnotherRenderizationIsRejected(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+
+        $cotacao = $this->cotacao($usuario, $endereco);
+
+        $resultado = $this->pedidos->place($usuario, $endereco, '', '', $cotacao, 'id-de-outra-pagina');
+
+        $this->assertStringContainsString('checkout está desatualizado', (string) ($resultado['error'] ?? ''));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM cart_items')->fetchColumn());
+    }
+
     public function testSelectedDeliveryKeepsTheQuotedPrice(): void
     {
         [$usuario, $endereco] = $this->scenario();
@@ -436,13 +539,19 @@ final class OrderTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function cotacao(int $usuario, int $endereco): array
+    private function cotacao(int $usuario, int $endereco, ?array $cupom = null): array
     {
         $dados = (new AddressRepository($this->pdo))->findForUser($endereco, $usuario);
 
         $this->assertIsArray($dados);
 
-        return $this->pedidos->quoteForCheckout($usuario, $endereco, $dados, $this->itensDoCarrinho())['quote'];
+        return $this->pedidos->quoteForCheckout(
+            $usuario,
+            $endereco,
+            $dados,
+            $this->itensDoCarrinho(),
+            $cupom
+        )['quote'];
     }
 
     /**

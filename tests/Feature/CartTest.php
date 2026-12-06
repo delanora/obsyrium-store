@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Repositories\CartRepository;
 use App\Services\CartService;
 use App\Services\SessionCartStorage;
+use App\Support\Price;
 use App\Support\Session;
 use Tests\Support\Fixtures;
 use Tests\Support\TestCase;
@@ -151,6 +152,26 @@ final class CartTest extends TestCase
 
         $this->assertSame(0, $this->guestCart()->mergeGuestCart());
         $this->assertSame(2, $this->guestQuantity($variantId));
+    }
+
+    public function testDisplayedItemsKeepCentsAndAddUpToTheSubtotal(): void
+    {
+        $primeiro = Fixtures::product($this->pdo, 10, 1999)['variant_id'];
+        $segundo = Fixtures::product($this->pdo, 10, 450, true, '2')['variant_id'];
+
+        $carrinho = $this->guestCart();
+
+        $this->assertNull($carrinho->add($primeiro, 2));
+        $this->assertNull($carrinho->add($segundo, 3));
+
+        $itens = $carrinho->itemsForDisplay();
+        $precos = array_column($itens, 'price');
+
+        $this->assertCount(2, $itens);
+        $this->assertContains('R$ 19,99', $precos);
+        $this->assertContains('R$ 4,50', $precos);
+        $this->assertSame(3998, Price::lineTotal(1999, 2));
+        $this->assertSame(5348, Price::subtotal($itens), 'Subtotal das linhas, com centavos, sem arredondar.');
     }
 
     private function guestCart(): CartService

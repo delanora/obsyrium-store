@@ -118,11 +118,13 @@ final class CheckoutController
 
         $usuarioId = (int) Session::userId();
         $enderecoId = (int) ($_POST['address_id'] ?? 0);
-        $cotacoes = Session::get(self::QUOTES_KEY);
+        $estado = Session::get(self::QUOTES_KEY);
+        $token = is_array($estado) && is_string($estado['token'] ?? null) ? (string) $estado['token'] : '';
+        $cotacoes = is_array($estado) && is_array($estado['quotes'] ?? null) ? $estado['quotes'] : [];
 
         // A cotação que o cliente viu, guardada no servidor: o navegador só
         // manda o endereço e a modalidade, nunca preço ou total.
-        $cotacao = is_array($cotacoes) && isset($cotacoes[$enderecoId]) && is_array($cotacoes[$enderecoId])
+        $cotacao = isset($cotacoes[$enderecoId]) && is_array($cotacoes[$enderecoId])
             ? $cotacoes[$enderecoId]
             : null;
 
@@ -135,12 +137,21 @@ final class CheckoutController
             $this->redirect('/checkout');
         }
 
+        // O formulário carrega o id opaco da renderização que mostrou os
+        // valores: uma aba aberta antes de o checkout ser refeito não fecha.
+        if ($token === '' || !hash_equals($token, (string) ($_POST['checkout_token'] ?? ''))) {
+            Session::forget(self::QUOTES_KEY);
+            Session::flash('error', 'Este checkout está desatualizado. Confira o frete e o total e finalize de novo.');
+            $this->redirect('/checkout');
+        }
+
         $pedido = (new OrderService(Connection::get()))->place(
             $usuarioId,
             $enderecoId,
             (string) ($_POST['shipping'] ?? ''),
             (string) (Session::get(self::COUPON_KEY) ?? ''),
-            $cotacao
+            $cotacao,
+            $token
         );
 
         if (isset($pedido['error'])) {
@@ -257,11 +268,10 @@ final class CheckoutController
         $usuarioId = (int) Session::userId();
         $enderecos = $this->servico()->addressesFor($usuarioId);
 
-        $totalCentavos = 0;
+        $totalCentavos = Price::subtotal($itens);
         $pecas = 0;
 
         foreach ($itens as $item) {
-            $totalCentavos += (int) $item['price_cents'] * (int) $item['quantity'];
             $pecas += (int) $item['quantity'];
         }
 
@@ -311,8 +321,24 @@ final class CheckoutController
         $checkoutEntrega = '';
         $cotacoes = [];
 
+        // Um id por renderização, repetido em cada endereço: o formulário só
+        // fecha enquanto esta página for a atual.
+        $checkoutToken = bin2hex(random_bytes(16));
+
+        $cupomParaCotacao = $cupomAplicado === null ? null : [
+            'code' => (string) $cupomAplicado['code'],
+            'discount_cents' => $descontoCentavos,
+        ];
+
         foreach ($enderecos as $endereco) {
-            $cotacao = $pedidos->quoteForCheckout($usuarioId, (int) $endereco['id'], $endereco, $itens);
+            $cotacao = $pedidos->quoteForCheckout(
+                $usuarioId,
+                (int) $endereco['id'],
+                $endereco,
+                $itens,
+                $cupomParaCotacao,
+                $checkoutToken
+            );
             $opcoes = $cotacao['options'];
             $checkoutFrete[(int) $endereco['id']] = $opcoes;
             $cotacoes[(int) $endereco['id']] = $cotacao['quote'];
@@ -322,7 +348,7 @@ final class CheckoutController
             }
         }
 
-        Session::put(self::QUOTES_KEY, $cotacoes);
+        Session::put(self::QUOTES_KEY, ['token' => $checkoutToken, 'quotes' => $cotacoes]);
 
         $basePath = dirname(__DIR__, 2);
         $title = self::TITLE;
@@ -364,13 +390,7 @@ final class CheckoutController
      */
     private function subtotal(array $itens): int
     {
-        $total = 0;
-
-        foreach ($itens as $item) {
-            $total += (int) $item['price_cents'] * (int) $item['quantity'];
-        }
-
-        return $total;
+        return Price::subtotal($itens);
     }
 
     private function servico(): AccountService
