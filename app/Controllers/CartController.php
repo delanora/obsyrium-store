@@ -10,6 +10,7 @@ use App\Services\ShippingService;
 use App\Support\Cep;
 use App\Support\Csrf;
 use App\Support\Navegacao;
+use App\Support\Price;
 use App\Support\Session;
 
 /**
@@ -89,11 +90,7 @@ final class CartController
 
         $itens = $this->service()->itemsForDisplay();
 
-        $totalCentavos = 0;
-
-        foreach ($itens as $item) {
-            $totalCentavos += (int) $item['price_cents'] * (int) $item['quantity'];
-        }
+        $totalCentavos = Price::subtotal($itens);
 
         $freteCep = Cep::normalize((string) ($_GET['cep'] ?? ''));
         $freteOpcoes = [];

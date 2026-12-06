@@ -56,6 +56,10 @@ final class CouponService
      * centavos. Não grava nada: quem grava é `redeem`, dentro da transação do
      * pedido.
      *
+     * Com `$lock`, a linha do cupom é travada e os limites de uso são lidos na
+     * versão atual das tabelas: a conferência enxerga o resgate que outra compra
+     * gravou depois de o checkout começar.
+     *
      * @return array{coupon: array<string, mixed>, discount_cents: int}|array{error: string}
      */
     public function evaluate(string $code, int $userId, int $subtotalCents, bool $lock = false): array
@@ -93,11 +97,11 @@ final class CouponService
             )];
         }
 
-        if ($cupom['max_uses'] !== null && $this->uses($cupom['id']) >= $cupom['max_uses']) {
+        if ($cupom['max_uses'] !== null && $this->uses($cupom['id'], $lock) >= $cupom['max_uses']) {
             return ['error' => 'Este cupom já foi usado o número máximo de vezes.'];
         }
 
-        if ($cupom['first_order_only'] && $this->hasOrders($userId)) {
+        if ($cupom['first_order_only'] && $this->hasOrders($userId, $lock)) {
             return ['error' => 'Este cupom é só para a primeira compra.'];
         }
 
@@ -125,13 +129,24 @@ final class CouponService
         $consulta->execute();
     }
 
-    public function uses(int $couponId): int
+    /**
+     * Usos do cupom.
+     *
+     * Com `$current`, a leitura é travada: dentro da transação do pedido ela
+     * enxerga os resgates já gravados por outra compra, e não o retrato que o
+     * REPEATABLE READ fixou nas leituras anteriores do checkout. Sem isso, dois
+     * checkouts simultâneos passariam os dois pelo teste do último uso.
+     */
+    public function uses(int $couponId, bool $current = false): int
     {
-        $consulta = $this->pdo->prepare('SELECT COUNT(*) FROM coupon_redemptions WHERE coupon_id = :id');
+        $consulta = $this->pdo->prepare(
+            'SELECT id FROM coupon_redemptions WHERE coupon_id = :id' . ($current ? ' FOR UPDATE' : '')
+        );
+
         $consulta->bindValue(':id', $couponId, PDO::PARAM_INT);
         $consulta->execute();
 
-        return (int) $consulta->fetchColumn();
+        return count($consulta->fetchAll());
     }
 
     /**
@@ -252,9 +267,11 @@ final class CouponService
     private const COLUNAS = 'id, code, kind, value, min_subtotal_cents, max_uses, first_order_only,
                              starts_at, ends_at, is_active, created_at';
 
-    private function hasOrders(int $userId): bool
+    private function hasOrders(int $userId, bool $current = false): bool
     {
-        $consulta = $this->pdo->prepare('SELECT 1 FROM orders WHERE user_id = :user LIMIT 1');
+        $consulta = $this->pdo->prepare(
+            'SELECT 1 FROM orders WHERE user_id = :user LIMIT 1' . ($current ? ' FOR UPDATE' : '')
+        );
         $consulta->bindValue(':user', $userId, PDO::PARAM_INT);
         $consulta->execute();
 

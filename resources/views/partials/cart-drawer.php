@@ -21,10 +21,7 @@ $voltar = is_string($voltar) && $voltar !== '' ? $voltar : '/';
 $quantidadeTotal = array_sum(array_column($itensDoCarrinho, 'quantity'));
 $limiteDaGaveta = CartService::MAX_PER_ITEM;
 
-$totalCentavos = array_sum(array_map(
-    static fn (array $item): int => (int) $item['price_cents'] * (int) $item['quantity'],
-    $itensDoCarrinho
-));
+$totalCentavos = Price::subtotal($itensDoCarrinho);
 ?>
 <div class="cart-drawer" id="cart-drawer" data-cart-drawer hidden>
 	<div class="cart-drawer__backdrop" data-cart-close></div>

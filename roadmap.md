@@ -36,8 +36,8 @@
 - [x] Configurar CI no GitHub com lint PHP, auditoria de dependências e execução da suíte PHPUnit em banco isolado. *(workflow aprovado no GitHub Actions em 05/12/2026, execução `47572478166`)*
 - [x] Remover chamadas externas de frete de dentro das transações críticas de pedidos. *(cotação movida para antes do `BEGIN`, com aviso de revisão quando o frete é recotado com transação aberta, 05/12/2026)*
 - [x] Validar a validade da cotação e sua correspondência com endereço, itens e valores do carrinho. *(retrato guardado na sessão e conferido com dados locais no fechamento, 05/12/2026)*
-- [ ] Garantir a consistência do total do pedido entre vitrine, carrinho, checkout e persistência.
-- [ ] Executar os testes de regressão e concorrência do checkout.
+- [x] Garantir a consistência do total do pedido entre vitrine, carrinho, checkout e persistência. *(cálculos centralizados em `App\Support\Price`; retrato com cupom, desconto e total por modalidade; id opaco por renderização; 06/12/2026)*
+- [x] Executar os testes de regressão e concorrência do checkout. *(429 testes e 4.874 asserções, incluindo corrida pela última unidade e pelo último uso de cupom; 06/12/2026)*
 
 ### Etapa 02 — Estrutura financeira e reserva de estoque
 

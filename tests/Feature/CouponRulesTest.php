@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Services\CouponService;
 use App\Services\OrderService;
+use App\Support\Price;
 use Tests\Support\Fixtures;
 use Tests\Support\TestCase;
 
@@ -194,6 +195,22 @@ final class CouponRulesTest extends TestCase
         $this->assertSame(50, $cupom['max_uses']);
         $this->assertTrue($cupom['is_active']);
         $this->assertFalse($cupom['first_order_only']);
+    }
+
+    public function testPercentRoundingAndFixedCeilingFollowTheBusinessRule(): void
+    {
+        $servico = $this->service();
+
+        $servico->create(['code' => 'QUINZE', 'kind' => 'percent', 'value' => '15']);
+        $servico->create(['code' => 'GRANDE', 'kind' => 'fixed', 'value' => '500']);
+
+        // intdiv: 15% de R$ 99,99 é R$ 14,9985, truncado em R$ 14,99.
+        $this->assertSame(1499, $servico->evaluate('QUINZE', 1, 9999)['discount_cents']);
+
+        // O fixo para no subtotal e o desconto nunca abate o frete.
+        $this->assertSame(1500, $servico->evaluate('GRANDE', 1, 1500)['discount_cents']);
+        $this->assertSame(700, Price::total(1500, 1500, 700));
+        $this->assertSame(8899, Price::total(9999, 1499, 399));
     }
 
     private function service(): CouponService

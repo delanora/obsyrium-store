@@ -77,6 +77,7 @@ final class CheckoutHttpTest extends HttpTestCase
         $resposta = $this->request('POST', '/checkout', [
             'address_id' => (string) $endereco,
             'shipping' => '',
+            'checkout_token' => $this->checkoutTokenOf($checkout['body']),
             '_token' => $checkout['csrf'],
         ], [], $cookie);
 
@@ -90,7 +91,15 @@ final class CheckoutHttpTest extends HttpTestCase
         $this->assertSame($numero, (string) $pedido['number']);
         $this->assertSame('aguardando_pagamento', (string) $pedido['status']);
         $this->assertSame(2, (int) $pedido['pieces']);
+        $this->assertSame(19800, (int) $pedido['subtotal_cents']);
+        $this->assertSame(0, (int) $pedido['discount_cents']);
+        $this->assertSame(0, (int) $pedido['shipping_cents']);
         $this->assertSame(19800, (int) $pedido['total_cents']);
+        $this->assertSame(
+            (int) $pedido['subtotal_cents'],
+            (int) $this->pdo->query('SELECT SUM(line_total_cents) FROM order_items')->fetchColumn(),
+            'A soma dos itens persistidos tem de ser o subtotal do pedido.'
+        );
         $this->assertSame(8, $this->saldo());
         $this->assertSame(0, $this->quantidade('cart_items'));
         $this->assertSame(-2, (int) $this->pdo->query('SELECT quantity_delta FROM stock_movements ORDER BY id LIMIT 1')->fetchColumn());
@@ -150,6 +159,7 @@ final class CheckoutHttpTest extends HttpTestCase
         $resposta = $this->request('POST', '/checkout', [
             'address_id' => (string) $endereco,
             'shipping' => '',
+            'checkout_token' => $this->checkoutTokenOf($checkout['body']),
             '_token' => $checkout['csrf'],
         ], [], $cookie);
 
@@ -184,6 +194,7 @@ final class CheckoutHttpTest extends HttpTestCase
         $resposta = $this->request('POST', '/checkout', [
             'address_id' => (string) $endereco,
             'shipping' => 'entrega',
+            'checkout_token' => $this->checkoutTokenOf($checkout['body']),
             '_token' => $checkout['csrf'],
         ], [], $cookie);
 
@@ -232,6 +243,103 @@ final class CheckoutHttpTest extends HttpTestCase
 
         // A visita ao checkout cota de novo e já mostra o frete atual.
         $this->assertStringContainsString('R$ 25,00', $pagina['body']);
+    }
+
+    public function testPageTotalMatchesThePersistedOrder(): void
+    {
+        [, $endereco] = $this->scenario(10, 2);
+        $this->taxa('SP', 2590, 2, 6);
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $this->assertStringContainsString(
+            'R$ 223,90',
+            $checkout['body'],
+            'O total da tela precisa ser o das peças mais o frete.'
+        );
+
+        $resposta = $this->request('POST', '/checkout', [
+            'address_id' => (string) $endereco,
+            'shipping' => 'entrega',
+            'checkout_token' => $this->checkoutTokenOf($checkout['body']),
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $this->assertSame(303, $resposta['status'], $resposta['body']);
+
+        $pedido = $this->pdo->query('SELECT subtotal_cents, shipping_cents, total_cents FROM orders')->fetch();
+
+        $this->assertIsArray($pedido);
+        $this->assertSame(19800, (int) $pedido['subtotal_cents']);
+        $this->assertSame(2590, (int) $pedido['shipping_cents']);
+        $this->assertSame(22390, (int) $pedido['total_cents']);
+    }
+
+    public function testAFormFromAnotherTabCannotCloseTheOrder(): void
+    {
+        [, $endereco] = $this->scenario(10, 2);
+        $this->taxa('SP', 2500, 3, 7);
+
+        $cookie = $this->loginAsCustomer();
+
+        $primeira = $this->page('/checkout', $cookie);
+        $segunda = $this->page('/checkout', $primeira['cookie']);
+
+        $this->assertNotSame(
+            $this->checkoutTokenOf($primeira['body']),
+            $this->checkoutTokenOf($segunda['body']),
+            'Cada renderização do checkout tem o próprio id.'
+        );
+
+        // A aba antiga manda o id da página que mostrou outros valores.
+        $resposta = $this->request('POST', '/checkout', [
+            'address_id' => (string) $endereco,
+            'shipping' => 'entrega',
+            'checkout_token' => $this->checkoutTokenOf($primeira['body']),
+            '_token' => $segunda['csrf'],
+        ], [], $segunda['cookie']);
+
+        $this->assertSame(303, $resposta['status']);
+        $this->assertSame('/checkout', $resposta['location']);
+
+        $pagina = $this->page('/checkout', $resposta['cookie']);
+
+        $this->assertStringContainsString('Este checkout está desatualizado.', $this->flash($pagina['body']));
+        $this->assertSame(0, $this->quantidade('orders'));
+        $this->assertSame(0, $this->quantidade('stock_movements'));
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, $this->quantidade('cart_items'));
+    }
+
+    public function testPricesSentByTheBrowserAreIgnored(): void
+    {
+        [, $endereco] = $this->scenario(10, 2);
+        $this->taxa('SP', 2590, 2, 6);
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $resposta = $this->request('POST', '/checkout', [
+            'address_id' => (string) $endereco,
+            'shipping' => 'entrega',
+            'checkout_token' => $this->checkoutTokenOf($checkout['body']),
+            'subtotal_cents' => '1',
+            'discount_cents' => '999999',
+            'shipping_cents' => '1',
+            'total_cents' => '1',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $this->assertSame(303, $resposta['status'], $resposta['body']);
+
+        $pedido = $this->pdo->query('SELECT subtotal_cents, discount_cents, shipping_cents, total_cents FROM orders')->fetch();
+
+        $this->assertIsArray($pedido);
+        $this->assertSame(19800, (int) $pedido['subtotal_cents']);
+        $this->assertSame(0, (int) $pedido['discount_cents']);
+        $this->assertSame(2590, (int) $pedido['shipping_cents']);
+        $this->assertSame(22390, (int) $pedido['total_cents']);
     }
 
     private function taxa(string $estado, int $preco, int $minimo, int $maximo): void

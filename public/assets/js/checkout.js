@@ -1,11 +1,12 @@
 /*
  * Total do checkout na tela: muda o endereço ou a forma de entrega e o resumo
- * se atualiza sem recarregar. O subtotal e o desconto do cupom vêm dos
- * atributos `data-checkout-subtotal` e `data-checkout-discount` da seção, em
- * centavos.
+ * se atualiza sem recarregar. A base e o total de cada modalidade vêm prontos
+ * do servidor, em centavos (`data-checkout-base` na seção e `data-total` em
+ * cada opção de entrega).
  *
- * É só apresentação: quem fecha o pedido é o servidor, que calcula o frete de
- * novo e ignora qualquer valor vindo do navegador.
+ * É só apresentação: o script troca o número na tela e não faz conta de
+ * dinheiro. Quem fecha o pedido é o servidor, que recalcula tudo e ignora
+ * qualquer valor vindo do navegador.
  */
 (function () {
 	var section = document.querySelector('.checkout[data-checkout-subtotal]');
@@ -14,10 +15,8 @@
 		return;
 	}
 
-	var subtotal = Number(section.dataset.checkoutSubtotal);
-	var desconto = Number(section.dataset.checkoutDiscount || 0);
-	// O desconto nunca passa do subtotal: o servidor calcula a mesma conta.
-	var base = Math.max(0, subtotal - desconto);
+	// Já vem `max(0, subtotal - desconto)` calculado no servidor.
+	var base = Number(section.dataset.checkoutBase || 0);
 	var freteValor = document.getElementById('checkout-shipping-value');
 	var totalValor = document.getElementById('checkout-total-value');
 
@@ -43,7 +42,7 @@
 		}
 
 		freteValor.textContent = escolhida.dataset.priceLabel;
-		totalValor.textContent = formatar(base + Number(escolhida.dataset.price));
+		totalValor.textContent = formatar(Number(escolhida.dataset.total || 0));
 
 		var bloco = escolhida.closest('.checkout-shipping');
 		var nota = document.getElementById('checkout-shipping-note');

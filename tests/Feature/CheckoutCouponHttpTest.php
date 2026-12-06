@@ -76,6 +76,7 @@ final class CheckoutCouponHttpTest extends HttpTestCase
 
         $pedido = $this->request('POST', '/checkout', [
             'address_id' => (string) $endereco,
+            'checkout_token' => $this->checkoutTokenOf($checkout['body']),
             '_token' => $checkout['csrf'],
         ], [], $aplicado['cookie']);
 
@@ -234,6 +235,83 @@ final class CheckoutCouponHttpTest extends HttpTestCase
 
         $this->assertSame(403, $aplicar['status']);
         $this->assertSame(403, $remover['status']);
+    }
+
+    public function testCouponChangedBetweenPresentationAndConfirmationIsRejected(): void
+    {
+        [, $endereco] = $this->scenario();
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $aplicado = $this->request('POST', '/checkout/cupom', [
+            'code' => 'TESTE10',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        // A página mostra 10% de desconto e guarda esse valor no retrato.
+        $checkout = $this->page('/checkout', $aplicado['cookie']);
+
+        $this->assertStringContainsString('R$ 9,90', $checkout['body']);
+
+        // A loja mudou o cupom para 50% depois que o cliente viu o total.
+        $this->pdo->exec("UPDATE coupons SET value = 50 WHERE code = 'TESTE10'");
+
+        $pedido = $this->request('POST', '/checkout', [
+            'address_id' => (string) $endereco,
+            'checkout_token' => $this->checkoutTokenOf($checkout['body']),
+            '_token' => $checkout['csrf'],
+        ], [], $aplicado['cookie']);
+
+        $this->assertSame(303, $pedido['status']);
+        $this->assertSame('/checkout', $pedido['location']);
+
+        $pagina = $this->page('/checkout', $pedido['cookie']);
+
+        $this->assertStringContainsString(
+            'O desconto do pedido mudou desde o checkout. Confira o cupom e finalize de novo.',
+            $this->flash($pagina['body'])
+        );
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM coupon_redemptions')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM stock_movements')->fetchColumn());
+        $this->assertSame(10, (int) $this->pdo->query('SELECT quantity FROM stock WHERE variant_id = 1')->fetchColumn());
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM cart_items')->fetchColumn());
+    }
+
+    public function testCouponEqualToWhatWasShownClosesTheOrderWithConsistentTotals(): void
+    {
+        [, $endereco] = $this->scenario();
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $aplicado = $this->request('POST', '/checkout/cupom', [
+            'code' => 'TESTE10',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $checkout = $this->page('/checkout', $aplicado['cookie']);
+
+        $pedido = $this->request('POST', '/checkout', [
+            'address_id' => (string) $endereco,
+            'checkout_token' => $this->checkoutTokenOf($checkout['body']),
+            '_token' => $checkout['csrf'],
+        ], [], $aplicado['cookie']);
+
+        $this->assertSame(303, $pedido['status'], $pedido['body']);
+
+        $linha = $this->pdo->query('SELECT subtotal_cents, discount_cents, shipping_cents, total_cents FROM orders')->fetch();
+
+        $this->assertIsArray($linha);
+        $this->assertSame(9900, (int) $linha['subtotal_cents']);
+        $this->assertSame(990, (int) $linha['discount_cents']);
+        $this->assertSame(0, (int) $linha['shipping_cents']);
+        $this->assertSame(8910, (int) $linha['total_cents']);
+        $this->assertSame(
+            (int) $linha['subtotal_cents'],
+            (int) $this->pdo->query('SELECT SUM(line_total_cents) FROM order_items')->fetchColumn()
+        );
     }
 
     /**
