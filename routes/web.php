@@ -12,6 +12,7 @@ use App\Controllers\GoogleAuthController;
 use App\Controllers\HomeController;
 use App\Controllers\PageController;
 use App\Controllers\PasswordResetController;
+use App\Controllers\PaymentSettingsController;
 use App\Controllers\ProductController;
 use App\Controllers\ReviewController;
 use App\Controllers\SitemapController;
@@ -134,6 +135,10 @@ return static function (Router $router): void {
     $router->get('/admin/frete/melhor-envio/callback', [AdminController::class, 'melhorEnvioCallback']);
     $router->post('/admin/frete/melhor-envio/desconectar', [AdminController::class, 'disconnectMelhorEnvio']);
     $router->post('/admin/frete/melhor-envio/testar', [AdminController::class, 'testMelhorEnvio']);
+
+    // Condições comerciais de pagamento: Pix, cartão e parcelamento anunciados.
+    $router->get('/admin/pagamentos', [PaymentSettingsController::class, 'index']);
+    $router->post('/admin/pagamentos', [PaymentSettingsController::class, 'save']);
 
     // Dados oficiais da loja: razão social, documento e endereço do remetente.
     $router->get('/admin/loja', [AdminController::class, 'store']);

@@ -49,30 +49,37 @@ final class PriceTest extends TestCase
     public function testInstallmentsSumExactlyToThePrice(): void
     {
         foreach ([9900, 9999, 10000, 1999, 1] as $preco) {
-            $partes = Price::installmentParts($preco, Price::INSTALLMENTS);
+            $partes = Price::installmentParts($preco, 3);
 
-            $this->assertCount(Price::INSTALLMENTS, $partes);
+            $this->assertCount(3, $partes);
             $this->assertSame($preco, array_sum($partes), 'A soma das parcelas tem de ser o preço.');
 
             foreach ($partes as $parte) {
-                $this->assertLessThanOrEqual(intdiv($preco, Price::INSTALLMENTS) + 1, $parte);
-                $this->assertGreaterThanOrEqual(intdiv($preco, Price::INSTALLMENTS), $parte);
+                $this->assertLessThanOrEqual(intdiv($preco, 3) + 1, $parte);
+                $this->assertGreaterThanOrEqual(intdiv($preco, 3), $parte);
             }
         }
     }
 
     public function testInstallmentTextDoesNotPromiseEqualParts(): void
     {
-        $this->assertSame('3x de R$ 33,00 sem juros', Price::installments(9900));
-        $this->assertSame('3x de R$ 33,33 a R$ 33,34 sem juros', Price::installments(10000));
-        $this->assertSame('3x de R$ 0,01 sem juros', Price::installments(3));
+        $this->assertSame('3x de R$ 33,00 sem juros', Price::installment(9900, 3));
+        $this->assertSame('3x de R$ 33,33 a R$ 33,34 sem juros', Price::installment(10000, 3));
+        $this->assertSame('3x de R$ 0,01 sem juros', Price::installment(3, 3));
+        $this->assertSame('2x de R$ 30,00 sem juros', Price::installment(6000, 2));
     }
 
-    public function testPixDiscountStaysAtFivePercent(): void
+    public function testDiscountPercentRoundsToTheNearestCent(): void
     {
-        $this->assertSame(5, Price::PIX_DISCOUNT_PERCENT);
-        $this->assertSame('-5%', Price::pixLabel());
-        $this->assertSame('R$ 95,00', Price::pix(10000));
-        $this->assertSame('R$ 0,95', Price::pix(100));
+        $this->assertSame(9500, Price::discounted(10000, 5));
+        $this->assertSame(95, Price::discounted(100, 5));
+        $this->assertSame(9491, Price::discounted(9990, 5), '9990 × 95% = 9490,5 centavos.');
+        $this->assertSame('R$ 95,00', Price::withDiscount(10000, 5));
+
+        $this->assertSame(10000, Price::discounted(10000, 0));
+        $this->assertSame(0, Price::discounted(10000, 100));
+        $this->assertSame(10000, Price::discounted(10000, -10), 'Percentual negativo não aumenta o preço.');
+        $this->assertSame(0, Price::discounted(10000, 150), 'Percentual acima de 100 é limitado.');
+        $this->assertSame(0, Price::discounted(0, 5));
     }
 }

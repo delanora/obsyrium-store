@@ -34,6 +34,7 @@ final class AuditService
         'conteudo.contato' => 'Contato',
         'conteudo.hero' => 'Topo da home',
         'frete.config' => 'Frete salvo',
+        'pagamentos.config' => 'Condições de pagamento',
         'loja.dados' => 'Dados da loja',
         'frete.conexao' => 'Conexão do Melhor Envio',
         'mensagens.situacao' => 'Mensagem movida',

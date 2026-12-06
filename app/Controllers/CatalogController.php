@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Database\Connection;
 use App\Services\CatalogService;
 use App\Support\Navegacao;
+use App\Support\CommercialTerms;
 use App\Support\ProductCard;
 use App\Support\Seo;
 
@@ -26,6 +27,7 @@ final class CatalogController
 
         $basePath = dirname(__DIR__, 2);
         $servico = new CatalogService(Connection::get());
+        $termos = CommercialTerms::forRequest(Connection::get());
 
         $estado = $servico->state($_GET);
 
@@ -51,7 +53,7 @@ final class CatalogController
         $resultado = $servico->results($estado);
 
         $produtos = array_map(
-            static fn (array $linha): array => ProductCard::fromRow($linha),
+            static fn (array $linha): array => ProductCard::fromRow($linha, $termos),
             $resultado['items']
         );
 
@@ -133,11 +135,12 @@ final class CatalogController
         http_response_code(200);
         header('Content-Type: text/html; charset=UTF-8');
 
+        $termos = CommercialTerms::forRequest(Connection::get());
         $estado = $servico->stateForCategory($_GET, $categoria);
         $resultado = $servico->results($estado);
 
         $produtos = array_map(
-            static fn (array $linha): array => ProductCard::fromRow($linha),
+            static fn (array $linha): array => ProductCard::fromRow($linha, $termos),
             $resultado['items']
         );
 

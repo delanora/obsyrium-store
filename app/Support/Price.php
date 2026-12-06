@@ -6,18 +6,15 @@ namespace App\Support;
 
 /*
  * Valores monetários guardados em centavos: formatação, cálculo de linha,
- * subtotal, desconto e total do pedido. Toda a conta é feita com inteiros —
+ * subtotal, desconto, total e parcelas. Toda a conta é feita com inteiros —
  * ponto flutuante só aparece na formatação para leitura.
+ *
+ * Aqui só existe matemática: nenhuma regra comercial mora nesta classe. Quem
+ * sabe se o Pix está ligado, qual o desconto e até quantas parcelas a loja
+ * anuncia é `CommercialTerms`, alimentado pelo painel.
  */
 final class Price
 {
-    /**
-     * Desconto no Pix e parcelas sem juros: a regra comercial da loja, lida
-     * pela vitrine, pela página do produto e pelo cadastro no painel.
-     */
-    public const PIX_DISCOUNT_PERCENT = 5;
-    public const INSTALLMENTS = 3;
-
     public static function format(int $cents): string
     {
         return 'R$ ' . number_format($cents / 100, 2, ',', '.');
@@ -137,41 +134,21 @@ final class Price
         return sprintf('%dx de %s a %s sem juros', $quantidade, self::format($menor), self::format($maior));
     }
 
+    /**
+     * Valor com desconto percentual, em centavos. Arredonda para o centavo mais
+     * próximo, como a loja sempre anunciou o Pix; percentual fora de 0–100 é
+     * limitado antes da conta.
+     */
+    public static function discounted(int $cents, int $percent): int
+    {
+        $desconto = max(0, min(100, $percent));
+
+        return (int) round(max(0, $cents) * (100 - $desconto) / 100);
+    }
+
     public static function withDiscount(int $cents, int $percent): string
     {
-        return self::format((int) round($cents * (100 - $percent) / 100));
-    }
-
-    /**
-     * Preço no Pix, já com o desconto da loja.
-     */
-    public static function pix(int $cents): string
-    {
-        return self::withDiscount($cents, self::PIX_DISCOUNT_PERCENT);
-    }
-
-    /**
-     * Parcelas sem juros da loja para o preço.
-     */
-    public static function installments(int $cents): string
-    {
-        return self::installment($cents, self::INSTALLMENTS);
-    }
-
-    /**
-     * O desconto do Pix como aparece na tela: "-5%".
-     */
-    public static function pixLabel(): string
-    {
-        return '-' . self::PIX_DISCOUNT_PERCENT . '%';
-    }
-
-    /**
-     * As parcelas como aparecem na vitrine: "3x".
-     */
-    public static function installmentLabel(): string
-    {
-        return self::INSTALLMENTS . 'x';
+        return self::format(self::discounted($cents, $percent));
     }
 
     public static function discountPercent(int $from, int $to): int

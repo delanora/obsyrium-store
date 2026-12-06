@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Services\ContactService;
 use App\Support\Csrf;
-use App\Support\Price;
 
 /*
  * Vitrine da página inicial. Recebe de HomeController a lista de cards já
@@ -26,6 +25,22 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 
 $errosIdeia = $ideiaErros ?? [];
 $valoresIdeia = $ideiaValores ?? ['name' => '', 'email' => '', 'phone' => '', 'message' => ''];
+
+// O texto do topo acompanha o que a loja anuncia hoje: sem Pix ligado, o
+// desconto não aparece; sem cartão, o parcelamento some.
+$homePix = $homeTerms->pixLabel();
+$homeParcelas = $homeTerms->installmentLabel();
+$homeFrase = 'Malha encorpada que não deforma na lavagem';
+
+if ($homeParcelas !== null && $homePix !== null) {
+	$homeFrase .= ', em até ' . $homeParcelas . ' sem juros ou com desconto no Pix';
+} elseif ($homeParcelas !== null) {
+	$homeFrase .= ', em até ' . $homeParcelas . ' sem juros';
+} elseif ($homePix !== null) {
+	$homeFrase .= ', com desconto no Pix';
+}
+
+$homeFrase .= '.';
 ?>
 <section class="hero" aria-label="Destaques da loja">
 	<div class="hero__slides">
@@ -50,7 +65,7 @@ $valoresIdeia = $ideiaValores ?? ['name' => '', 'email' => '', 'phone' => '', 'm
 				<p class="hero__eyebrow">Algodão premium</p>
 				<h2 class="hero__title">Gramatura alta, caimento oversized</h2>
 				<p class="hero__text">
-					Malha encorpada que não deforma na lavagem, em até <?= $escape(Price::installmentLabel()) ?> sem juros ou com desconto no Pix.
+					<?= $escape($homeFrase) ?>
 				</p>
 				<p class="hero__actions">
 					<a class="button" href="#lancamentos">Conhecer as estampas</a>

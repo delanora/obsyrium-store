@@ -16,11 +16,15 @@ final class ProductCard
     public const FALLBACK_IMAGE = '/assets/images/placeholder.svg';
 
     /**
+     * As condições comerciais vêm de fora (uma leitura por requisição), então
+     * o card não consulta o banco: a vitrine monta trinta cards com a mesma
+     * configuração.
+     *
      * @param array<string, mixed> $linha
      *
      * @return array<string, mixed>
      */
-    public static function fromRow(array $linha): array
+    public static function fromRow(array $linha, CommercialTerms $terms): array
     {
         $preco = (int) $linha['price_cents'];
         $precoAntigo = $linha['compare_price_cents'] !== null ? (int) $linha['compare_price_cents'] : null;
@@ -47,8 +51,9 @@ final class ProductCard
             'imageAlt' => (string) ($linha['image_alt'] ?? ''),
             'price' => Price::format($preco),
             'oldPrice' => $precoAntigo !== null ? Price::format($precoAntigo) : null,
-            'pix' => Price::pix($preco),
-            'installments' => Price::installments($preco),
+            'pix' => $terms->pix($preco),
+            'pixLabel' => $terms->pixLabel(),
+            'installments' => $terms->installments($preco),
             'badge' => $selo,
             'badgeAccent' => $seloAcento,
             'soldOut' => $estoque === 0,

@@ -30,9 +30,16 @@ use App\Support\Price;
  * @var string $adminLimiteFotos
  * @var int $adminMaxFotos
  * @var list<string> $adminCores
+ * @var array<string, bool|int> $adminPagamento
  */
 
 $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+
+// A prévia do Pix segue o que está configurado no painel: sem desconto, a linha
+// não aparece na página.
+$adminPixPercent = (bool) ($adminPagamento['pix_enabled'] ?? true)
+	? (int) ($adminPagamento['pix_discount'] ?? 0)
+	: 0;
 
 $novo = $adminProduto === null;
 $idProduto = $novo ? 0 : (int) $adminProduto['id'];
@@ -421,7 +428,9 @@ $raizMarcada = static function (int $raiz) use ($marcadas, $subs): bool {
 				</label>
 			</p>
 
-			<p class="admin-pdp__pix"><span data-pdp-pix data-pix-discount="<?= Price::PIX_DISCOUNT_PERCENT ?>">R$ 0,00</span> no pix <span class="admin-pdp__pix-off">(<?= $escape(Price::pixLabel()) ?>)</span></p>
+			<?php if ($adminPixPercent > 0): ?>
+				<p class="admin-pdp__pix"><span data-pdp-pix data-pix-discount="<?= $adminPixPercent ?>">R$ 0,00</span> no pix <span class="admin-pdp__pix-off">(<?= $escape('-' . $adminPixPercent . '%') ?>)</span></p>
+			<?php endif; ?>
 
 			<?php if ($novo): ?>
 				<fieldset class="admin-pdp__sizes">

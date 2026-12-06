@@ -375,6 +375,38 @@ Regras mínimas:
 - Registrar identificadores externos e eventos relevantes sem armazenar credenciais.
 - Não duplicar pedidos ou baixas de estoque ao receber notificações repetidas.
 
+### 10.1 Provedor e condições comerciais (Etapa 02)
+
+O provedor escolhido é o **Mercado Pago**, por cobrir Pix e cartão de crédito na mesma conta e ter ambiente de testes (sandbox) com credenciais separadas. A integração planejada usa a Orders API: uma cobrança por pedido, cartão tokenizado no navegador do cliente (o número do cartão nunca chega ao servidor da loja), Pix com QR Code e validade de 30 minutos, webhooks autenticados (`x-signature` conferida com o segredo do aplicativo) e chave de idempotência em cada chamada, para que uma repetição de rede não crie duas cobranças. Homologação acontece no sandbox, com os mesmos testes antes da produção.
+
+Nesta etapa nada disso está ligado: não há credenciais, chamadas HTTP, cobranças, novos estados de pedido, reserva de estoque nem desconto por modalidade gravado no pedido. O que existe é a configuração comercial que a vitrine anuncia, editável em `/admin/pagamentos` (capacidade `pagamentos.gerir`, só administrador).
+
+As chaves ficam em `settings`, com padrão centralizado em `PaymentSettingsService::DEFAULTS` — instalação nova não precisa de migration nem de seed:
+
+| Chave | Padrão | Efeito |
+| --- | --- | --- |
+| `payment_pix_enabled` | ligado | Anuncia (ou esconde) o desconto no Pix |
+| `payment_pix_discount_percent` | `5` | Percentual do desconto, inteiro de 0 a 100 |
+| `payment_card_enabled` | ligado | Anuncia (ou esconde) o parcelamento |
+| `payment_max_installments` | `3` | Máximo de parcelas sem juros, de 1 a 12 |
+| `payment_min_installment_cents` | `3000` | Parcela mínima em centavos |
+| `payment_stack_pix_coupon` | ligado | Se o Pix pode acumular com cupom |
+
+Provedor (Mercado Pago), moeda (BRL), validade do Pix (30 minutos) e ausência de boleto são fixos nesta etapa: aparecem na tela como leitura, sem edição.
+
+Regras comerciais que valem agora e depois da integração:
+
+- O desconto do Pix incide **só sobre os produtos**, em centavos inteiros, com arredondamento para o centavo mais próximo (`Price::discounted`).
+- Com a acumulação ligada, o Pix incide **depois** do cupom; desligada, o checkout aplica um ou outro, nunca os dois.
+- **Frete não recebe desconto**, nem do Pix nem do cupom.
+- Mudar a configuração **não altera pedidos nem cobranças existentes**: o pedido guarda o que foi praticado no fechamento.
+- O checkout financeiro futuro prende as condições ao retrato que o cliente confirmou (os mesmos valores de Pix/parcelas que ele viu).
+- As condições autorizadas pelo Mercado Pago (parcelas e valor mínimo aceitos na conta) prevalecem como **limite operacional**: a loja não anuncia o que o provedor recusaria.
+
+`Price` continua só matemática, sem banco: `CommercialTerms` resolve o que anunciar a partir de `PaymentSettingsService::current()`, cuja leitura é guardada em memória por requisição. Uma página com trinta produtos consulta `settings` uma vez, e uma modalidade desligada some da vitrine em vez de aparecer zerada. O parcelamento anunciado é o menor entre o máximo configurado e o que a parcela mínima permite; com uma parcela só, o anúncio some — pagar à vista continua valendo abaixo da parcela mínima, porque o limite é do anúncio, não da compra.
+
+A gravação é atômica: o formulário é validado inteiro (percentual 0–100, parcelas 1–12, parcela mínima positiva até R$ 1.000.000,00, booleanos estritamente `0`/`1`, pelo menos uma modalidade ligada, arrays recusados) e as seis chaves entram numa única instrução dentro de uma transação. A auditoria registra `pagamentos.config` com autor, data e a descrição “Percentual do Pix: 5% → 10%” para cada campo alterado.
+
 ## 11. Banco de dados
 
 - Alterações de schema devem ser versionadas em migrations.
@@ -1027,6 +1059,7 @@ As seis páginas institucionais ficam no banco e são editadas no painel: Sobre,
 - **Upload de imagens (HTTP real, multipart)**: foto de produto grava arquivo com nome sorteado, linha com descrição automática e posição, recusa conteúdo que não é imagem e o nono envio, atualiza a descrição respeitando o limite de 160 caracteres, sobe e desce a ordem e apaga linha e arquivo juntos; foto do topo cria o slide ativo, apaga só o que o teste criou e recusa o sétimo envio.
 - **E-mails transacionais (SMTP local)**: pedido recebido com itens, subtotal, entrega, total e link de compras; pagamento aprovado; envio com e sem código de rastreio; cancelamento pela loja (motivo e devolução) e pelo cliente (sem cobrança); entrega; conta criada com o endereço de acesso; SMTP sem configuração e conexão recusada viram mensagem genérica, sem vazar host ou porta.
 - **Criptografia e CPF**: ida e volta do texto cifrado com versão de chave e nonce novo a cada gravação, payload adulterado/truncado/sem versão e versão de chave desconhecida recusados, texto cifrado com contexto abrindo só no próprio campo e gravação antiga sem contexto ainda legível, índice cego determinístico e separado por contexto, `cpfIndex` ignorando pontuação, `decodeKey` recusando chaves fora de 32 bytes e `generateKey` gerando chave utilizável; validação de CPF com e sem pontuação, dígito verificador errado, dígitos repetidos e tamanho inválido, além de `digits` e `format`.
+- **Condições de pagamento**: padrões de instalação nova, persistência tipada das seis chaves, valores corrompidos caindo no padrão, recusa de percentual fora de 0–100, parcelas fora de 1–12, parcela mínima zero/negativa/acima do teto, booleanos que não são `0`/`1`, arrays e campo ausente, exigência de ao menos uma modalidade ligada, gravação recusada desfazendo a transação sem deixar chave pela metade e descrição da auditoria com valor anterior → novo; no painel (HTTP real), página com campos, provedor, moeda, validade e o aviso de gateway não integrado, menu só para administrador, 403 para operador e para POST sem CSRF, 303 para visitante, salvamento com auditoria (autor, data e mudança) e formulário inválido sem gravar nem auditar. Na vitrine, desconto do Pix em centavos (5%, 10% e zero), parcela mínima escondendo o parcelamento sem esconder o pagamento à vista, cartão desligado removendo o “sem juros”, Pix desligado sumindo da home, do catálogo e da página do produto, e mudanças refletidas em todas elas; a leitura de `settings` acontece uma vez por requisição.
 - **Cabeçalhos de segurança (HTTP)**: vitrine, 404 e login do painel com a mesma política de conteúdo, `nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy` e `Cross-Origin-Opener-Policy`; HSTS ausente sob HTTP; nenhum `<script>` executável sem `src` no HTML.
 - **Cadastro e sessão (endurecimento)**: mesma resposta para e-mail e CPF repetidos (sem gravar a segunda conta), limite de dez cadastros válidos por IP e cota não gasta por campo inválido, hash falso nunca aceitando senha; modo estrito de sessão, cookie com prefixo `__Host-` sob HTTPS, expiração por inatividade e por vida máxima com identificador novo, e relógio reiniciado no login.
 - **Catálogo e vitrine (serviço)**: só produto ativo entra; categoria principal traz as filhas e deixa as irmãs de fora; subcategoria é exata e a de outra mãe é ignorada; filtros de tamanho (exigindo saldo), cor e disponibilidade; faixa de preço lida como dinheiro, com pontas trocadas quando invertidas e zero valendo "sem limite"; busca em nome, cor, material, descrição e nome da categoria, com `%` e `_` procurados como texto; ordenação por novidades, preço e nome; paginação com página fora do intervalo caindo na última; contagem da árvore contando uma vez o produto ligado à mãe e à filha; menor/maior preço e total só de ativos; estado preso à categoria do caminho.
