@@ -218,6 +218,39 @@ final class MelhorEnvioServiceTest extends TestCase
         $this->assertCount(2, $segunda);
     }
 
+    public function testCachedQuoteKeepsTheOriginalExpiry(): void
+    {
+        $this->tokens('acesso-1', 'renovacao-1', time() + 3600);
+
+        $produto = MelhorEnvioService::productLine(['id' => 12, 'weight_grams' => 300], 300);
+
+        $primeira = $this->local();
+        $cotacoes = $primeira->quote($this->config(), '01001000', [$produto], 9900);
+
+        $this->assertGreaterThan(time() + 21000, $primeira->quoteExpiresAt());
+
+        $this->pdo->exec('UPDATE shipping_quotes SET expires_at = DATE_ADD(NOW(), INTERVAL 600 SECOND)');
+
+        $segunda = $this->local();
+
+        $this->assertSame($cotacoes, $segunda->quote($this->config(), '01001000', [$produto], 9900));
+        $this->assertGreaterThan(time() + 300, $segunda->quoteExpiresAt());
+        $this->assertLessThan(time() + 1000, $segunda->quoteExpiresAt(), 'O cache não pode esticar a validade da cotação.');
+    }
+
+    public function testCacheSeparatesSandboxFromProductionAndAccounts(): void
+    {
+        $this->tokens('acesso-1', 'renovacao-1', time() + 3600);
+
+        $produto = MelhorEnvioService::productLine(['id' => 13, 'weight_grams' => 300], 300);
+
+        $this->local()->quote($this->config(), '01001000', [$produto], 9900);
+        $this->local()->quote($this->config(['melhorenvio_sandbox' => true]), '01001000', [$produto], 9900);
+        $this->local()->quote($this->config(['melhorenvio_client_id' => '999']), '01001000', [$produto], 9900);
+
+        $this->assertSame(3, (int) $this->pdo->query('SELECT COUNT(*) FROM shipping_quotes')->fetchColumn());
+    }
+
     public function testQuoteRejectsInvalidOriginDestinationAndEmptyCart(): void
     {
         $servico = $this->local();

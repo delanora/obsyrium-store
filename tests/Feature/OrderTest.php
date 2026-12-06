@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Repositories\AddressRepository;
+use App\Services\CouponService;
 use App\Services\OrderService;
 use Tests\Support\Fixtures;
+use Tests\Support\RecordingPdo;
 use Tests\Support\TestCase;
 
 final class OrderTest extends TestCase
@@ -204,6 +207,268 @@ final class OrderTest extends TestCase
         $this->pdo->exec("UPDATE orders SET status = 'entregue'");
 
         $this->assertSame([], $this->pedidos->openStatusesForUser($usuario));
+    }
+
+    public function testExpiredQuoteIsRejectedWithoutTouchingTheOrder(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $this->taxa('SP', 2500, 3, 7);
+
+        $cotacao = $this->cotacao($usuario, $endereco);
+        $cotacao['expires_at'] = time() - 1;
+
+        $resultado = $this->pedidos->place($usuario, $endereco, '', '', $cotacao);
+
+        $this->assertStringContainsString('expirou', (string) ($resultado['error'] ?? ''));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM stock_movements')->fetchColumn());
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM cart_items')->fetchColumn());
+    }
+
+    public function testQuoteFromAnotherCartQuantityIsRejected(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $cotacao = $this->cotacao($usuario, $endereco);
+
+        $this->pdo->exec('UPDATE cart_items SET quantity = 3');
+
+        $this->assertRevisaoRecusada($this->pedidos->place($usuario, $endereco, '', '', $cotacao));
+    }
+
+    public function testQuoteFromAnotherPriceIsRejected(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $cotacao = $this->cotacao($usuario, $endereco);
+
+        $this->pdo->exec('UPDATE products SET price_cents = 12000');
+
+        $this->assertRevisaoRecusada($this->pedidos->place($usuario, $endereco, '', '', $cotacao));
+    }
+
+    public function testQuoteFromAnotherWeightIsRejected(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $cotacao = $this->cotacao($usuario, $endereco);
+
+        $this->pdo->exec('UPDATE products SET weight_grams = 900');
+
+        $this->assertRevisaoRecusada($this->pedidos->place($usuario, $endereco, '', '', $cotacao));
+    }
+
+    public function testQuoteFromAnotherAddressIsRejected(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $cotacao = $this->cotacao($usuario, $endereco);
+
+        $this->pdo->exec("UPDATE addresses SET postal_code = '20040000', state = 'RJ'");
+
+        $this->assertRevisaoRecusada($this->pedidos->place($usuario, $endereco, '', '', $cotacao));
+    }
+
+    public function testQuoteFromAnotherShippingConfigurationIsRejected(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $cotacao = $this->cotacao($usuario, $endereco);
+
+        $this->configuracao('shipping_free_from_cents', '5000');
+
+        $resultado = $this->pedidos->place($usuario, $endereco, '', '', $cotacao);
+
+        $this->assertStringContainsString('configuração do frete mudou', (string) ($resultado['error'] ?? ''));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
+        $this->assertSame(10, $this->saldo());
+    }
+
+    public function testInvalidShippingKeyIsRejectedWithoutCreatingAnOrder(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $this->taxa('SP', 2500, 3, 7);
+
+        $resultado = $this->pedidos->place($usuario, $endereco, 'inexistente');
+
+        $this->assertStringContainsString('não vale para este endereço', (string) ($resultado['error'] ?? ''));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM cart_items')->fetchColumn());
+    }
+
+    public function testRejectedCheckoutDoesNotRedeemTheCoupon(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+
+        (new CouponService($this->pdo))->create([
+            'code' => 'TESTE10',
+            'kind' => 'percent',
+            'value' => '10',
+        ]);
+
+        $cotacao = $this->cotacao($usuario, $endereco);
+        $cotacao['expires_at'] = time() - 1;
+
+        $resultado = $this->pedidos->place($usuario, $endereco, '', 'TESTE10', $cotacao);
+
+        $this->assertStringContainsString('expirou', (string) ($resultado['error'] ?? ''));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM coupon_redemptions')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
+        $this->assertSame(10, $this->saldo());
+    }
+
+    public function testSelectedDeliveryKeepsTheQuotedPrice(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $this->taxa('SP', 2500, 3, 7);
+        $this->configuracao('shipping_pickup_enabled', '1');
+
+        $pedido = $this->pedidos->place($usuario, $endereco, 'entrega');
+
+        $this->assertArrayNotHasKey('error', $pedido);
+
+        $linha = $this->pdo->query('SELECT shipping_cents, shipping_label, total_cents FROM orders')->fetch();
+
+        $this->assertSame(2500, (int) $linha['shipping_cents']);
+        $this->assertStringStartsWith('Entrega · SP', (string) $linha['shipping_label']);
+        $this->assertSame(22300, (int) $linha['total_cents']);
+    }
+
+    public function testPickupIsKeptWithZeroShipping(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $this->taxa('SP', 2500, 3, 7);
+        $this->configuracao('shipping_pickup_enabled', '1');
+
+        $pedido = $this->pedidos->place($usuario, $endereco, 'retirada');
+
+        $this->assertArrayNotHasKey('error', $pedido);
+
+        $linha = $this->pdo->query('SELECT shipping_cents, shipping_label FROM orders')->fetch();
+
+        $this->assertSame(0, (int) $linha['shipping_cents']);
+        $this->assertSame('Retirada na loja', (string) $linha['shipping_label']);
+    }
+
+    public function testFreeShippingKeepsTheFirstOptionWithoutCharge(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $this->taxa('SP', 2500, 3, 7);
+        $this->configuracao('shipping_free_from_cents', '15000');
+
+        $pedido = $this->pedidos->place($usuario, $endereco);
+
+        $this->assertArrayNotHasKey('error', $pedido);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT shipping_cents FROM orders')->fetchColumn());
+    }
+
+    public function testMelhorEnvioModeQuotesBeforeOpeningTheTransaction(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $this->taxa('SP', 1900, 2, 5);
+        $this->configuracao('shipping_mode', 'melhorenvio');
+        $this->configuracao('shipping_origin_postal_code', '88343722');
+
+        // Sem conta conectada, o Melhor Envio devolve vazio e a tabela por estado
+        // assume. A cotação acontece antes do BEGIN: cotar dentro da transação
+        // faria o ShippingService lançar.
+        $pedido = $this->pedidos->place($usuario, $endereco);
+
+        $this->assertArrayNotHasKey('error', $pedido);
+        $this->assertSame(1900, (int) $this->pdo->query('SELECT shipping_cents FROM orders')->fetchColumn());
+        $this->assertSame(8, $this->saldo());
+    }
+
+    public function testQuoteCacheIsNeverTouchedInsideTheTransaction(): void
+    {
+        [$usuario, $endereco] = $this->scenario();
+        $this->taxa('SP', 1900, 2, 5);
+        $this->configuracao('shipping_mode', 'melhorenvio');
+        $this->configuracao('shipping_origin_postal_code', '88343722');
+
+        $pdo = RecordingPdo::forTestDatabase();
+
+        $resultado = (new OrderService($pdo))->place($usuario, $endereco);
+
+        $this->assertArrayNotHasKey('error', $resultado);
+
+        $cache = array_values(array_filter(
+            $pdo->statements(),
+            static fn (array $linha): bool => str_contains($linha['sql'], 'shipping_quotes')
+        ));
+
+        $this->assertNotSame([], $cache, 'A cotação deveria ter consultado o cache do Melhor Envio.');
+
+        foreach ($cache as $linha) {
+            $this->assertFalse(
+                $linha['inTransaction'],
+                'O cache de cotações não pode ser consultado dentro da transação: ' . $linha['sql']
+            );
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function cotacao(int $usuario, int $endereco): array
+    {
+        $dados = (new AddressRepository($this->pdo))->findForUser($endereco, $usuario);
+
+        $this->assertIsArray($dados);
+
+        return $this->pedidos->quoteForCheckout($usuario, $endereco, $dados, $this->itensDoCarrinho())['quote'];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function itensDoCarrinho(): array
+    {
+        return $this->pdo->query(
+            'SELECT ci.variant_id, ci.quantity, p.price_cents, p.weight_grams
+               FROM cart_items ci
+               INNER JOIN product_variants v ON v.id = ci.variant_id
+               INNER JOIN products p ON p.id = v.product_id
+              ORDER BY ci.variant_id'
+        )->fetchAll();
+    }
+
+    /**
+     * @param array<string, mixed> $resultado
+     */
+    private function assertRevisaoRecusada(array $resultado): void
+    {
+        $this->assertStringContainsString('mudaram desde a cotação', (string) ($resultado['error'] ?? ''));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM stock_movements')->fetchColumn());
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM cart_items')->fetchColumn());
+    }
+
+    private function taxa(string $estado, int $preco, int $minimo, int $maximo): void
+    {
+        $consulta = $this->pdo->prepare(
+            'INSERT INTO shipping_rates (state, price_cents, min_days, max_days)
+             VALUES (:estado, :preco, :minimo, :maximo)
+             ON DUPLICATE KEY UPDATE price_cents = :preco2, min_days = :minimo2, max_days = :maximo2'
+        );
+
+        $consulta->execute([
+            ':estado' => $estado,
+            ':preco' => $preco,
+            ':minimo' => $minimo,
+            ':maximo' => $maximo,
+            ':preco2' => $preco,
+            ':minimo2' => $minimo,
+            ':maximo2' => $maximo,
+        ]);
+    }
+
+    private function configuracao(string $nome, string $valor): void
+    {
+        $consulta = $this->pdo->prepare(
+            'INSERT INTO settings (name, value) VALUES (:nome, :valor)
+             ON DUPLICATE KEY UPDATE value = :novo'
+        );
+
+        $consulta->execute([':nome' => $nome, ':valor' => $valor, ':novo' => $valor]);
     }
 
     /**

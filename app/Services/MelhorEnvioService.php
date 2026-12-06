@@ -49,6 +49,9 @@ final class MelhorEnvioService
 
     private string $error = '';
 
+    /** Instante em que a última cotação deixa de valer (zero: nenhuma). */
+    private int $quoteExpiresAt = 0;
+
     /**
      * O endereço base pode ser trocado nos testes, que sobem uma API local no
      * lugar do Melhor Envio; em produção ele fica nulo e vale o endereço do
@@ -63,6 +66,16 @@ final class MelhorEnvioService
     public function lastError(): string
     {
         return $this->error;
+    }
+
+    /**
+     * Quando a cotação calculada (ou recuperada do cache) deixa de valer. É o
+     * valor gravado em `shipping_quotes` na primeira cotação: usar o cache não
+     * renova as seis horas, e quem fecha o pedido guarda esse instante.
+     */
+    public function quoteExpiresAt(): int
+    {
+        return $this->quoteExpiresAt;
     }
 
     /**
@@ -191,6 +204,7 @@ final class MelhorEnvioService
     public function quote(array $config, string $toCep, array $products, int $subtotalCents): array
     {
         $this->error = '';
+        $this->quoteExpiresAt = 0;
 
         $origem = preg_replace('/\D+/', '', (string) ($config['origin_postal_code'] ?? '')) ?? '';
         $destino = preg_replace('/\D+/', '', $toCep) ?? '';
@@ -213,13 +227,24 @@ final class MelhorEnvioService
             return [];
         }
 
-        $chave = 'melhor-envio|' . $origem . '|' . $destino . '|' . $subtotalCents
+        // A chave separa ambiente e conta: preço negociado no sandbox (ou em
+        // outra conta do Melhor Envio) não pode ser servido para a produção, e
+        // o endereço da API entra junto para o servidor falso dos testes nunca
+        // colidir com uma cotação real.
+        $ambiente = ($config['melhorenvio_sandbox'] ?? false) ? 'sandbox' : 'producao';
+        $chave = 'melhor-envio|' . $ambiente . '|' . $this->base($config)
+            . '|' . (string) ($config['melhorenvio_client_id'] ?? '')
+            . '|' . $origem . '|' . $destino . '|' . $subtotalCents
             . '|' . md5((string) json_encode($products));
 
         $emCache = $this->cacheGet($chave);
 
-        if (is_array($emCache)) {
-            return $emCache;
+        if ($emCache !== null) {
+            // A validade é a da linha original: reaproveitar o cache não
+            // estica o prazo da cotação.
+            $this->quoteExpiresAt = $emCache['expires_at'];
+
+            return $emCache['payload'];
         }
 
         $token = $this->token($config);
@@ -281,7 +306,7 @@ final class MelhorEnvioService
             return [];
         }
 
-        $this->cachePut($chave, $cotacoes, self::CACHE_SECONDS);
+        $this->quoteExpiresAt = $this->cachePut($chave, $cotacoes, self::CACHE_SECONDS);
 
         return $cotacoes;
     }
@@ -561,39 +586,60 @@ final class MelhorEnvioService
         return 'consulta recusada.';
     }
 
-    private function cacheGet(string $chave): mixed
+    /**
+     * @return array{payload: array<int|string, mixed>, expires_at: int}|null
+     */
+    private function cacheGet(string $chave): ?array
     {
         $consulta = $this->pdo->prepare(
-            'SELECT payload FROM shipping_quotes WHERE cache_key = :chave AND expires_at > NOW() LIMIT 1'
+            'SELECT payload, UNIX_TIMESTAMP(expires_at) AS expires_at
+               FROM shipping_quotes
+              WHERE cache_key = :chave AND expires_at > NOW()
+              LIMIT 1'
         );
         $consulta->execute([':chave' => hash('sha256', $chave)]);
 
-        $payload = $consulta->fetchColumn();
+        $linha = $consulta->fetch();
 
-        if ($payload === false) {
+        if ($linha === false) {
             return null;
         }
 
-        $dados = json_decode((string) $payload, true);
+        $dados = json_decode((string) $linha['payload'], true);
 
-        return is_array($dados) ? $dados : null;
+        if (!is_array($dados)) {
+            return null;
+        }
+
+        return ['payload' => $dados, 'expires_at' => (int) $linha['expires_at']];
     }
 
     /**
+     * Grava a cotação e devolve o instante de expiração que ficou na linha.
+     *
      * @param array<int|string, mixed> $dados
      */
-    private function cachePut(string $chave, array $dados, int $segundos): void
+    private function cachePut(string $chave, array $dados, int $segundos): int
     {
+        $hash = hash('sha256', $chave);
+
         $consulta = $this->pdo->prepare(
             'INSERT INTO shipping_quotes (cache_key, payload, expires_at)
              VALUES (:chave, :payload, DATE_ADD(NOW(), INTERVAL :segundos SECOND))
              ON DUPLICATE KEY UPDATE payload = VALUES(payload), expires_at = VALUES(expires_at)'
         );
 
-        $consulta->bindValue(':chave', hash('sha256', $chave));
+        $consulta->bindValue(':chave', $hash);
         $consulta->bindValue(':payload', json_encode($dados, JSON_UNESCAPED_UNICODE) ?: '{}');
         $consulta->bindValue(':segundos', $segundos, PDO::PARAM_INT);
         $consulta->execute();
+
+        $leitura = $this->pdo->prepare(
+            'SELECT UNIX_TIMESTAMP(expires_at) FROM shipping_quotes WHERE cache_key = :chave LIMIT 1'
+        );
+        $leitura->execute([':chave' => $hash]);
+
+        return (int) $leitura->fetchColumn();
     }
 
     private function saveSetting(string $nome, string $valor): void

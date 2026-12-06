@@ -8,6 +8,7 @@ use App\Support\Cep;
 use App\Support\Crypto;
 use App\Support\Price;
 use PDO;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -38,6 +39,13 @@ final class ShippingService
     public const MODE_TABLE = 'estado';
 
     public const MODE_MELHOR_ENVIO = 'melhorenvio';
+
+    /**
+     * Validade de uma cotação: as mesmas seis horas do cache do Melhor Envio.
+     * Quem fecha o pedido guarda esse instante e não estica o prazo ao
+     * reaproveitar um resultado do cache.
+     */
+    public const QUOTE_TTL = 21600;
 
     /** Unidades da federação, na ordem das regiões. */
     public const STATES = [
@@ -73,6 +81,9 @@ final class ShippingService
     private const MAX_WEIGHT_GRAMS = 30000;
 
     private string $lastError = '';
+
+    /** Instante em que a última cotação desta instância deixa de valer. */
+    private int $quoteExpiresAt = 0;
 
     public function __construct(private readonly PDO $pdo)
     {
@@ -195,9 +206,17 @@ final class ShippingService
         array $items = [],
         string $stateFallback = ''
     ): array {
+        // Cotar abre conexão HTTP e pode renovar o OAuth. Com uma transação
+        // aberta, os registros travados esperariam a rede por nada: o checkout
+        // cota antes de abrir a transação e o fechamento não recota aqui.
+        if ($this->pdo->inTransaction()) {
+            throw new RuntimeException('A cotação de frete não pode rodar dentro de uma transação.');
+        }
+
+        $this->quoteExpiresAt = 0;
+
         $config = $this->settings();
-        $cep = Cep::normalize($postalCode);
-        $uf = Cep::stateFor($cep) ?? strtoupper(trim($stateFallback));
+        $uf = self::stateForCep($postalCode, $stateFallback);
 
         if (!in_array($uf, self::STATES, true)) {
             return [];
@@ -206,7 +225,7 @@ final class ShippingService
         $opcoes = [];
 
         if ($config['mode'] === self::MODE_MELHOR_ENVIO) {
-            $opcoes = $this->melhorEnvioOptions($config, $cep, $subtotalCents, $items);
+            $opcoes = $this->melhorEnvioOptions($config, Cep::normalize($postalCode), $subtotalCents, $items);
         }
 
         // Sem cotação (modo tabela, conta não conectada ou Melhor Envio fora do
@@ -218,7 +237,122 @@ final class ShippingService
             $opcoes = array_merge($opcoes, $this->pickupOptions($config));
         }
 
+        if ($this->quoteExpiresAt <= 0) {
+            $this->quoteExpiresAt = time() + self::QUOTE_TTL;
+        }
+
         return $opcoes;
+    }
+
+    /**
+     * Cotação pronta para o checkout: as opções, a modalidade pedida e o
+     * retrato do que a sustenta. Pode consultar o Melhor Envio — é para rodar
+     * antes de abrir a transação do pedido, nunca dentro dela.
+     *
+     * @param list<array<string, mixed>> $items
+     *
+     * @return array{
+     *     options: list<array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}>,
+     *     option: array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}|null,
+     *     signature: string,
+     *     expires_at: int
+     * }
+     */
+    public function quoteForCheckout(
+        string $postalCode,
+        int $subtotalCents,
+        array $items,
+        string $stateFallback,
+        string $shippingKey = ''
+    ): array {
+        $opcoes = $this->optionsForCep($postalCode, $subtotalCents, $items, $stateFallback);
+        $escolhida = null;
+
+        if ($opcoes !== []) {
+            $chave = $shippingKey !== '' ? $shippingKey : (string) $opcoes[0]['key'];
+
+            foreach ($opcoes as $opcao) {
+                if ($opcao['key'] === $chave) {
+                    $escolhida = $opcao;
+
+                    break;
+                }
+            }
+        }
+
+        return [
+            'options' => $opcoes,
+            'option' => $escolhida,
+            'signature' => $this->quoteSignature($postalCode, $stateFallback),
+            'expires_at' => $this->quoteExpiresAt > 0 ? $this->quoteExpiresAt : time() + self::QUOTE_TTL,
+        ];
+    }
+
+    /**
+     * Retrato da configuração que define preço e prazo: modo, frete grátis,
+     * retirada, origem, sandbox, conta conectada, peso padrão e a taxa da UF.
+     * É a conferência local que o fechamento faz sem cotar de novo.
+     */
+    public function quoteSignature(string $postalCode, string $stateFallback = ''): string
+    {
+        $config = $this->settings();
+        $uf = self::stateForCep($postalCode, $stateFallback);
+
+        return hash('sha256', (string) json_encode([
+            'mode' => $config['mode'],
+            'free_from' => $config['free_from'],
+            'pickup' => $config['pickup'],
+            'pickup_text' => $config['pickup_text'],
+            'origin' => $config['origin_postal_code'],
+            'sandbox' => $config['melhorenvio_sandbox'],
+            'client' => $config['melhorenvio_client_id'],
+            'connected' => $config['melhorenvio_connected'],
+            'weight' => $config['default_weight'],
+            'state' => $uf,
+            'rate' => $this->rateFor($uf),
+        ]));
+    }
+
+    /**
+     * A modalidade escolhida conferida só com dados locais. Entrega e retirada
+     * são remontadas da tabela e das escolhas de agora; as transportadoras do
+     * Melhor Envio mantêm o preço cotado, que a assinatura do frete já
+     * protegeu. Devolve null quando a opção não vale mais.
+     *
+     * @param array<string, mixed> $quoted opção gravada na cotação
+     *
+     * @return array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}|null
+     */
+    public function revalidatedOption(
+        string $postalCode,
+        string $stateFallback,
+        int $subtotalCents,
+        array $quoted
+    ): ?array {
+        $chave = (string) ($quoted['key'] ?? '');
+
+        if ($chave === '') {
+            return null;
+        }
+
+        $config = $this->settings();
+
+        if ($chave === self::PICKUP) {
+            return $this->pickupOptions($config)[0] ?? null;
+        }
+
+        if ($chave === self::DELIVERY) {
+            $uf = self::stateForCep($postalCode, $stateFallback);
+
+            if (!in_array($uf, self::STATES, true)) {
+                return null;
+            }
+
+            return $this->tableOptions($uf, $subtotalCents, $config)[0];
+        }
+
+        // Transportadora do Melhor Envio: o preço é o da cotação.
+        return isset($quoted['price_cents'], $quoted['label']) ? $quoted : null;
     }
 
     /**
@@ -506,6 +640,9 @@ final class ShippingService
             return [];
         }
 
+        // A validade é a da cotação — a do cache, quando veio dele.
+        $this->quoteExpiresAt = $servico->quoteExpiresAt();
+
         $gratis = $config['free_from'] > 0 && $subtotalCents >= $config['free_from'];
         $opcoes = [];
 
@@ -575,6 +712,42 @@ final class ShippingService
             'days' => 'Combinada com a loja',
             'note' => $config['pickup_text'],
         ]];
+    }
+
+    /**
+     * UF do CEP, com a do endereço como reserva — a mesma regra de
+     * `optionsForCep()`.
+     */
+    private static function stateForCep(string $postalCode, string $stateFallback): string
+    {
+        return Cep::stateFor(Cep::normalize($postalCode)) ?? strtoupper(trim($stateFallback));
+    }
+
+    /**
+     * Taxa da UF, só a linha que interessa (a assinatura roda no fechamento).
+     *
+     * @return array{price_cents: int, min_days: int, max_days: int}
+     */
+    private function rateFor(string $state): array
+    {
+        $vazio = ['price_cents' => 0, 'min_days' => 0, 'max_days' => 0];
+
+        if (!in_array($state, self::STATES, true)) {
+            return $vazio;
+        }
+
+        $consulta = $this->pdo->prepare(
+            'SELECT price_cents, min_days, max_days FROM shipping_rates WHERE state = :uf LIMIT 1'
+        );
+        $consulta->execute([':uf' => $state]);
+
+        $linha = $consulta->fetch();
+
+        return $linha === false ? $vazio : [
+            'price_cents' => (int) $linha['price_cents'],
+            'min_days' => (int) $linha['min_days'],
+            'max_days' => (int) $linha['max_days'],
+        ];
     }
 
     private function priceLabel(int $cents): string

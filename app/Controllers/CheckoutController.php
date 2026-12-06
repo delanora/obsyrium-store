@@ -14,7 +14,6 @@ use App\Services\CouponService;
 use App\Services\CouponThrottle;
 use App\Services\MailService;
 use App\Services\OrderService;
-use App\Services\ShippingService;
 use App\Support\AfterResponse;
 use App\Support\Auth;
 use App\Support\Csrf;
@@ -37,6 +36,12 @@ final class CheckoutController
 
     /** Código do cupom aplicado nesta sessão, conferido de novo a cada visita. */
     private const COUPON_KEY = 'checkout_coupon';
+
+    /**
+     * Cotação de cada endereço, guardada por id, com o retrato que o fechamento
+     * confere: opções, assinatura do frete, itens, endereço e expiração.
+     */
+    private const QUOTES_KEY = 'checkout_quotes';
 
     public function show(): void
     {
@@ -111,19 +116,34 @@ final class CheckoutController
             return;
         }
 
+        $usuarioId = (int) Session::userId();
+        $enderecoId = (int) ($_POST['address_id'] ?? 0);
+        $cotacoes = Session::get(self::QUOTES_KEY);
+
+        // A cotação que o cliente viu, guardada no servidor: o navegador só
+        // manda o endereço e a modalidade, nunca preço ou total.
+        $cotacao = is_array($cotacoes) && isset($cotacoes[$enderecoId]) && is_array($cotacoes[$enderecoId])
+            ? $cotacoes[$enderecoId]
+            : null;
+
         $pedido = (new OrderService(Connection::get()))->place(
-            (int) Session::userId(),
-            (int) ($_POST['address_id'] ?? 0),
+            $usuarioId,
+            $enderecoId,
             (string) ($_POST['shipping'] ?? ''),
-            (string) (Session::get(self::COUPON_KEY) ?? '')
+            (string) (Session::get(self::COUPON_KEY) ?? ''),
+            $cotacao
         );
 
         if (isset($pedido['error'])) {
+            // A próxima visita ao checkout cota de novo: o retrato guardado já
+            // não vale.
+            Session::forget(self::QUOTES_KEY);
             Session::flash('error', $pedido['error']);
             $this->redirect('/checkout');
         }
 
         Session::forget(self::COUPON_KEY);
+        Session::forget(self::QUOTES_KEY);
 
         AfterResponse::run(function () use ($pedido): void {
             $this->sendOrderEmail($pedido['number']);
@@ -270,28 +290,30 @@ final class CheckoutController
         header('Content-Type: text/html; charset=UTF-8');
 
         $enderecoId = $this->enderecoEscolhido($enderecos);
-        $servicoFrete = new ShippingService(Connection::get());
+        $pedidos = new OrderService(Connection::get());
 
         // O frete depende do CEP do endereço escolhido (e do peso do carrinho):
         // cada endereço leva as próprias opções, e o formulário troca o total
         // ao trocar a escolha. Com o Melhor Envio conectado vêm as
-        // transportadoras cotadas; sem ele, a tabela por estado.
+        // transportadoras cotadas; sem ele, a tabela por estado. A cotação roda
+        // aqui, fora de qualquer transação, e o retrato fica na sessão para o
+        // fechamento conferir sem cotar de novo.
         $checkoutFrete = [];
         $checkoutEntrega = '';
+        $cotacoes = [];
 
         foreach ($enderecos as $endereco) {
-            $opcoes = $servicoFrete->optionsForCep(
-                (string) $endereco['postal_code'],
-                $totalCentavos,
-                $itens,
-                (string) $endereco['state']
-            );
+            $cotacao = $pedidos->quoteForCheckout($usuarioId, (int) $endereco['id'], $endereco, $itens);
+            $opcoes = $cotacao['options'];
             $checkoutFrete[(int) $endereco['id']] = $opcoes;
+            $cotacoes[(int) $endereco['id']] = $cotacao['quote'];
 
             if ((int) $endereco['id'] === $enderecoId) {
                 $checkoutEntrega = (string) ($opcoes[0]['key'] ?? '');
             }
         }
+
+        Session::put(self::QUOTES_KEY, $cotacoes);
 
         $basePath = dirname(__DIR__, 2);
         $title = self::TITLE;
