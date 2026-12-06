@@ -48,15 +48,19 @@ final class AddressRepository
     }
 
     /**
+     * O endereço do cliente. No fechamento do pedido a linha é lida com
+     * `forUpdate`: ela fica travada até o commit e o CEP/UF conferidos são
+     * exatamente os que o pedido vai gravar.
+     *
      * @return array<string, mixed>|null
      */
-    public function findForUser(int $id, int $userId): ?array
+    public function findForUser(int $id, int $userId, bool $forUpdate = false): ?array
     {
         $consulta = $this->pdo->prepare(
             'SELECT ' . self::COLUNAS . '
                FROM addresses
               WHERE id = :id AND user_id = :user AND deleted_at IS NULL
-              LIMIT 1'
+              LIMIT 1' . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $consulta->bindValue(':id', $id, PDO::PARAM_INT);
         $consulta->bindValue(':user', $userId, PDO::PARAM_INT);

@@ -25,6 +25,12 @@ use Throwable;
  * conferido e debitado, pedido e itens gravados e o carrinho esvaziado. Se
  * qualquer conferência falhar, nada fica pela metade. O cancelamento segue a
  * mesma regra e devolve as peças ao estoque.
+ *
+ * A cotação do frete fica de fora, antes do BEGIN: é ela que pode falar com o
+ * Melhor Envio e renovar o OAuth, e nenhum registro fica travado esperando a
+ * rede. O fechamento confere o retrato dessa cotação com dados locais e recusa
+ * o pedido quando endereço, itens, preço, peso, configuração do frete ou prazo
+ * deixaram de bater.
  */
 final class OrderService
 {
@@ -104,32 +110,122 @@ final class OrderService
 
     /**
      * Cria o pedido a partir do carrinho, do endereço e da forma de entrega
-     * escolhidos. O frete é conferido de novo aqui: o preço que vale é o da
-     * tabela no momento do fechamento, não o que veio do formulário.
+     * escolhidos.
+     *
+     * A cotação do frete roda antes da transação: é ela que pode chamar o
+     * Melhor Envio e renovar o OAuth, e nada fica travado enquanto a rede
+     * responde. O retrato dessa cotação (usuário, endereço, itens, subtotal,
+     * configuração do frete e expiração) volta em `$quote` e é conferido dentro
+     * da transação, só com dados locais; qualquer divergência derruba o pedido
+     * e pede que o cliente revise o checkout. Preço, total e frete nunca vêm do
+     * navegador.
+     *
+     * @param array<string, mixed>|null $quote retrato guardado na sessão pelo checkout;
+     *        null só nas chamadas internas, que cotam na hora
      *
      * @return array{id: int, number: string}|array{error: string}
      */
-    public function place(int $userId, int $addressId, string $shippingKey = '', string $couponCode = ''): array
-    {
+    public function place(
+        int $userId,
+        int $addressId,
+        string $shippingKey = '',
+        string $couponCode = '',
+        ?array $quote = null
+    ): array {
         if ($userId <= 0) {
             return ['error' => 'Entre na sua conta para finalizar a compra.'];
         }
 
-        $endereco = (new AddressRepository($this->pdo))->findForUser($addressId, $userId);
+        $enderecos = new AddressRepository($this->pdo);
+        $endereco = $enderecos->findForUser($addressId, $userId);
 
         if ($endereco === null) {
             return ['error' => 'Escolha um endereço de entrega da sua conta.'];
         }
 
+        $itens = $this->cartItems($userId);
+
+        if ($itens === []) {
+            return ['error' => 'Seu carrinho está vazio.'];
+        }
+
+        // Sem retrato guardado a chamada é interna (script, teste): cotamos
+        // agora, ainda fora da transação. Retrato enviado mas incompleto não
+        // vira cotação nova — é recusado como qualquer divergência.
+        if ($quote === null) {
+            $cotacao = $this->quoteForCheckout($userId, $addressId, $endereco, $itens)['quote'];
+        } else {
+            $cotacao = self::quoteSnapshot($quote);
+
+            if ($cotacao === null) {
+                return ['error' => 'A cotação do frete não confere com este checkout. Confira o frete e finalize de novo.'];
+            }
+        }
+
+        $opcao = self::pickOption($cotacao['options'], $shippingKey);
+
+        if ($opcao === null) {
+            return ['error' => 'A forma de entrega escolhida não vale para este endereço. Confira o frete e tente de novo.'];
+        }
+
         $this->pdo->beginTransaction();
 
         try {
-            $itens = $this->lockedCartItems($userId);
+            // Mesma ordem de travamento de antes — itens por variante e, por
+            // último, o cupom — com o endereço escolhido logo depois dos itens.
+            $itens = $this->cartItems($userId, true);
 
             if ($itens === []) {
                 $this->pdo->rollBack();
 
                 return ['error' => 'Seu carrinho está vazio.'];
+            }
+
+            $enderecoAtual = $enderecos->findForUser($addressId, $userId, true);
+
+            if ($enderecoAtual === null) {
+                $this->pdo->rollBack();
+
+                return ['error' => 'Escolha um endereço de entrega da sua conta.'];
+            }
+
+            $subtotal = self::subtotalOf($itens);
+
+            if (!self::quoteMatches($cotacao, $userId, $addressId, $enderecoAtual, $itens, $subtotal)) {
+                $this->pdo->rollBack();
+
+                return ['error' => 'Os itens, os preços ou o endereço mudaram desde a cotação do frete. Confira o checkout e finalize de novo.'];
+            }
+
+            if ((int) $cotacao['expires_at'] <= time()) {
+                $this->pdo->rollBack();
+
+                return ['error' => 'A cotação do frete expirou. Confira o checkout e finalize de novo.'];
+            }
+
+            $frete = new ShippingService($this->pdo);
+
+            // Configuração e taxa lidas uma vez: o mesmo retrato que confere a
+            // assinatura remonta a modalidade, sem cotar de novo.
+            $contexto = $frete->quoteContext(
+                (string) $enderecoAtual['postal_code'],
+                (string) $enderecoAtual['state']
+            );
+
+            if (!hash_equals((string) $cotacao['signature'], ShippingService::quoteSignatureFor($contexto))) {
+                $this->pdo->rollBack();
+
+                return ['error' => 'A configuração do frete mudou desde a cotação. Confira o checkout e finalize de novo.'];
+            }
+
+            // Modalidade conferida só com a tabela e as escolhas da loja: nada
+            // de cotar de novo com registro travado.
+            $opcao = $frete->revalidatedOptionFrom($contexto, $subtotal, $opcao);
+
+            if ($opcao === null) {
+                $this->pdo->rollBack();
+
+                return ['error' => 'A forma de entrega escolhida não vale mais para este endereço. Confira o frete e tente de novo.'];
             }
 
             $erro = $this->checkStock($itens);
@@ -140,11 +236,9 @@ final class OrderService
                 return ['error' => $erro];
             }
 
-            $subtotal = 0;
             $pecas = 0;
 
             foreach ($itens as $item) {
-                $subtotal += (int) $item['price_cents'] * (int) $item['quantity'];
                 $pecas += (int) $item['quantity'];
             }
 
@@ -167,21 +261,7 @@ final class OrderService
                 $desconto = $avaliacao['discount_cents'];
             }
 
-            $opcao = $this->shippingOption(
-                $endereco,
-                $subtotal,
-                $shippingKey,
-                $itens,
-                new ShippingService($this->pdo)
-            );
-
-            if ($opcao === null) {
-                $this->pdo->rollBack();
-
-                return ['error' => 'A forma de entrega escolhida não vale para este endereço. Confira o frete e tente de novo.'];
-            }
-
-            [$orderId, $numero] = $this->insertOrder($userId, $endereco, $subtotal, $pecas, $opcao, $desconto, $cupom);
+            [$orderId, $numero] = $this->insertOrder($userId, $enderecoAtual, $subtotal, $pecas, $opcao, $desconto, $cupom);
             $this->insertItems($orderId, $itens);
             $this->debitStock($itens, $orderId, $numero);
 
@@ -201,6 +281,93 @@ final class OrderService
 
             throw $erro;
         }
+    }
+
+    /**
+     * Cotação de um endereço para a tela do checkout, junto do retrato que o
+     * fechamento confere. Pode chamar o Melhor Envio: rode fora de transação e
+     * guarde o retrato na sessão.
+     *
+     * @param array<string, mixed>       $endereco
+     * @param list<array<string, mixed>> $itens
+     *
+     * @return array{
+     *     options: list<array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}>,
+     *     quote: array<string, mixed>
+     * }
+     */
+    public function quoteForCheckout(int $userId, int $addressId, array $endereco, array $itens): array
+    {
+        $subtotal = self::subtotalOf($itens);
+        $cotacao = (new ShippingService($this->pdo))->quoteForCheckout(
+            (string) ($endereco['postal_code'] ?? ''),
+            $subtotal,
+            $itens,
+            (string) ($endereco['state'] ?? '')
+        );
+
+        return [
+            'options' => $cotacao['options'],
+            'quote' => [
+                'user_id' => $userId,
+                'address_id' => $addressId,
+                'address' => self::addressStamp($endereco),
+                'items' => self::itemsStamp($itens),
+                'subtotal_cents' => $subtotal,
+                'postal_code' => (string) ($endereco['postal_code'] ?? ''),
+                'state' => (string) ($endereco['state'] ?? ''),
+                'signature' => $cotacao['signature'],
+                'expires_at' => $cotacao['expires_at'],
+                'options' => $cotacao['options'],
+            ],
+        ];
+    }
+
+    /**
+     * Impressão do endereço que a cotação usou: qualquer edição no cadastro
+     * (CEP, UF, rua, destinatário) invalida o frete mostrado.
+     *
+     * @param array<string, mixed> $endereco
+     */
+    public static function addressStamp(array $endereco): string
+    {
+        return hash('sha256', (string) json_encode([
+            (int) ($endereco['id'] ?? 0),
+            (string) ($endereco['postal_code'] ?? ''),
+            (string) ($endereco['state'] ?? ''),
+            (string) ($endereco['recipient'] ?? ''),
+            (string) ($endereco['street'] ?? ''),
+            (string) ($endereco['number'] ?? ''),
+            (string) ($endereco['complement'] ?? ''),
+            (string) ($endereco['district'] ?? ''),
+            (string) ($endereco['city'] ?? ''),
+        ]));
+    }
+
+    /**
+     * Impressão dos itens que a cotação usou: variante, quantidade, preço
+     * unitário e peso. Basta um deles mudar para o frete e o subtotal mostrados
+     * deixarem de valer. A ordem é a da variante, para a tela e o fechamento
+     * gerarem a mesma impressão.
+     *
+     * @param list<array<string, mixed>> $itens
+     */
+    public static function itemsStamp(array $itens): string
+    {
+        $retrato = [];
+
+        foreach ($itens as $item) {
+            $retrato[] = [
+                (int) $item['variant_id'],
+                (int) $item['quantity'],
+                (int) $item['price_cents'],
+                (int) ($item['weight_grams'] ?? 0),
+            ];
+        }
+
+        usort($retrato, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+
+        return hash('sha256', (string) json_encode($retrato));
     }
 
     /**
@@ -688,45 +855,95 @@ final class OrderService
     }
 
     /**
-     * A forma de entrega escolhida, conferida contra o CEP do endereço e o peso
-     * do carrinho. Sem escolha, vale a primeira opção (a mais barata cotada no
-     * Melhor Envio, quando conectado); escolha inválida devolve null e o pedido
-     * não fecha — melhor parar do que gravar frete errado.
+     * Confere o formato do retrato vindo da sessão. Devolve null quando falta
+     * algum campo — o fechamento trata isso como retrato inválido, nunca como
+     * permissão para cotar de novo.
      *
-     * @param array<string, mixed>        $endereco
-     * @param list<array<string, mixed>>  $itens
+     * @param array<string, mixed>|null $quote
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function quoteSnapshot(?array $quote): ?array
+    {
+        if ($quote === null) {
+            return null;
+        }
+
+        $campos = ['user_id', 'address_id', 'address', 'items', 'subtotal_cents', 'postal_code', 'state', 'signature', 'expires_at', 'options'];
+
+        foreach ($campos as $campo) {
+            if (!array_key_exists($campo, $quote)) {
+                return null;
+            }
+        }
+
+        return is_array($quote['options']) ? $quote : null;
+    }
+
+    /**
+     * O retrato da cotação ainda corresponde ao que está no banco? Compara o
+     * usuário, o endereço escolhido, o subtotal e as impressões do endereço e
+     * dos itens — tudo com dados locais.
+     *
+     * @param array<string, mixed>       $cotacao
+     * @param array<string, mixed>       $endereco
+     * @param list<array<string, mixed>> $itens
+     */
+    private static function quoteMatches(
+        array $cotacao,
+        int $userId,
+        int $addressId,
+        array $endereco,
+        array $itens,
+        int $subtotal
+    ): bool {
+        return (int) $cotacao['user_id'] === $userId
+            && (int) $cotacao['address_id'] === $addressId
+            && (int) $cotacao['subtotal_cents'] === $subtotal
+            && hash_equals((string) $cotacao['address'], self::addressStamp($endereco))
+            && hash_equals((string) $cotacao['items'], self::itemsStamp($itens));
+    }
+
+    /**
+     * A opção escolhida entre as cotadas: a chave informada ou, sem escolha, a
+     * primeira — a mesma regra de antes. Chave explícita que não existe não
+     * vira outra modalidade: devolve null e o pedido não fecha.
+     *
+     * @param list<array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}> $options
      *
      * @return array{key: string, label: string, price_cents: int, price_label: string, days: string, note: string}|null
      */
-    private function shippingOption(
-        array $endereco,
-        int $subtotal,
-        string $shippingKey,
-        array $itens,
-        ShippingService $servico
-    ): ?array {
-        $opcoes = $servico->optionsForCep(
-            (string) ($endereco['postal_code'] ?? ''),
-            $subtotal,
-            $itens,
-            (string) ($endereco['state'] ?? '')
-        );
-
-        if ($opcoes === []) {
+    private static function pickOption(array $options, string $shippingKey): ?array
+    {
+        if ($options === []) {
             return null;
         }
 
         if ($shippingKey === '') {
-            return $opcoes[0];
+            return $options[0];
         }
 
-        foreach ($opcoes as $opcao) {
-            if ($opcao['key'] === $shippingKey) {
+        foreach ($options as $opcao) {
+            if (($opcao['key'] ?? '') === $shippingKey) {
                 return $opcao;
             }
         }
 
         return null;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $itens
+     */
+    private static function subtotalOf(array $itens): int
+    {
+        $total = 0;
+
+        foreach ($itens as $item) {
+            $total += (int) $item['price_cents'] * (int) $item['quantity'];
+        }
+
+        return $total;
     }
 
     /**
@@ -965,14 +1182,15 @@ final class OrderService
     /**
      * Itens do carrinho com as linhas travadas para o fechamento.
      *
-     * Precisa rodar dentro da transação: o FOR UPDATE impede que duas abas
-     * fechem o mesmo carrinho ao mesmo tempo e vendam o mesmo estoque duas
-     * vezes. A ordem por variante mantém a ordem de travamento estável, o que
-     * evita deadlock com o CartService.
+     * Com `$lock`, precisa rodar dentro da transação: o FOR UPDATE impede que
+     * duas abas fechem o mesmo carrinho ao mesmo tempo e vendam o mesmo estoque
+     * duas vezes. A ordem por variante mantém a ordem de travamento estável, o
+     * que evita deadlock com o CartService. Sem `$lock` é a mesma leitura que a
+     * cotação usa antes de abrir a transação.
      *
      * @return list<array<string, mixed>>
      */
-    private function lockedCartItems(int $userId): array
+    private function cartItems(int $userId, bool $lock = false): array
     {
         $consulta = $this->pdo->prepare(
             'SELECT ci.variant_id,
@@ -992,8 +1210,7 @@ final class OrderService
                INNER JOIN products p ON p.id = v.product_id
                LEFT JOIN stock s ON s.variant_id = v.id
               WHERE c.user_id = :user
-              ORDER BY ci.variant_id
-                FOR UPDATE'
+              ORDER BY ci.variant_id' . ($lock ? ' FOR UPDATE' : '')
         );
 
         $consulta->bindValue(':user', $userId, PDO::PARAM_INT);

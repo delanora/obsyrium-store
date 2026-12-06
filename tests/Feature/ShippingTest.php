@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Services\ShippingService;
+use RuntimeException;
 use Tests\Support\TestCase;
 
 final class ShippingTest extends TestCase
@@ -130,6 +131,120 @@ final class ShippingTest extends TestCase
         $this->assertSame(300, $this->frete->weightForItems([
             ['weight_grams' => 0, 'quantity' => 3],
         ]));
+    }
+
+    public function testQuoteForCheckoutKeepsTheChosenOptionAndTheExpiry(): void
+    {
+        $this->taxa('SP', 2500, 3, 7);
+
+        $cotacao = $this->frete->quoteForCheckout('01001000', 10000, [], 'SP');
+
+        $this->assertCount(1, $cotacao['options']);
+        $this->assertSame('entrega', $cotacao['option']['key']);
+        $this->assertSame(2500, $cotacao['option']['price_cents']);
+        $this->assertGreaterThan(time() + 21000, $cotacao['expires_at']);
+
+        $this->assertNull(
+            $this->frete->quoteForCheckout('01001000', 10000, [], 'SP', 'retirada')['option'],
+            'Modalidade inexistente não pode virar outra opção.'
+        );
+    }
+
+    public function testQuoteSignatureFollowsTheShippingConfiguration(): void
+    {
+        $this->taxa('SP', 2500, 3, 7);
+
+        $assinatura = $this->frete->quoteSignature('01001000', 'SP');
+
+        $this->assertSame($assinatura, $this->frete->quoteSignature('01001-000'));
+
+        $this->taxa('SP', 3100, 3, 7);
+
+        $maisCara = $this->frete->quoteSignature('01001000', 'SP');
+
+        $this->assertNotSame($assinatura, $maisCara);
+
+        $this->configuracao('shipping_free_from_cents', '15000');
+
+        $this->assertNotSame($maisCara, $this->frete->quoteSignature('01001000', 'SP'));
+    }
+
+    public function testRevalidatedOptionUsesOnlyTheLocalTableAndSettings(): void
+    {
+        $this->taxa('SP', 2500, 3, 7);
+        $this->configuracao('shipping_pickup_enabled', '1');
+
+        $cotacao = $this->frete->quoteForCheckout('01001000', 10000, [], 'SP');
+
+        $this->taxa('SP', 3100, 2, 4);
+
+        $entrega = $this->frete->revalidatedOption('01001000', 'SP', 10000, $cotacao['option']);
+
+        $this->assertNotNull($entrega);
+        $this->assertSame(3100, $entrega['price_cents'], 'A tabela de agora é a que vale no fechamento.');
+
+        $retirada = $this->frete->revalidatedOption('01001000', 'SP', 10000, ['key' => 'retirada']);
+
+        $this->assertNotNull($retirada);
+        $this->assertSame(0, $retirada['price_cents']);
+
+        $this->configuracao('shipping_pickup_enabled', '0');
+
+        $this->assertNull($this->frete->revalidatedOption('01001000', 'SP', 10000, ['key' => 'retirada']));
+        $this->assertNull($this->frete->revalidatedOption('01001000', 'SP', 10000, ['key' => '']));
+    }
+
+    public function testQuoteRefusesToRunInsideATransaction(): void
+    {
+        $this->taxa('SP', 2500, 3, 7);
+        $this->pdo->beginTransaction();
+
+        try {
+            $this->frete->optionsForCep('01001000', 10000);
+            $this->fail('Cotar com transação aberta deveria falhar.');
+        } catch (RuntimeException $erro) {
+            $this->assertStringContainsString('dentro de uma transação', $erro->getMessage());
+        } finally {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+        }
+    }
+
+    public function testQuoteOptionsAndSignatureShareTheSameConfigurationSnapshot(): void
+    {
+        $this->taxa('SP', 2500, 3, 7);
+
+        $contexto = $this->frete->quoteContext('01001000', 'SP');
+
+        // A loja reajustou a tabela no meio da preparação da cotação.
+        $this->taxa('SP', 3900, 2, 4);
+
+        $opcoes = $this->frete->optionsFromContext($contexto, '01001000', 10000);
+
+        $this->assertSame(2500, $opcoes[0]['price_cents'], 'As opções saem do retrato lido no começo.');
+        $this->assertNotSame(
+            ShippingService::quoteSignatureFor($contexto),
+            $this->frete->quoteSignature('01001000', 'SP'),
+            'A cotação antiga não pode ser aceita com a configuração nova.'
+        );
+
+        $agora = $this->frete->quoteContext('01001000', 'SP');
+        $revalidada = $this->frete->revalidatedOptionFrom($agora, 10000, $opcoes[0]);
+
+        $this->assertNotNull($revalidada);
+        $this->assertSame(3900, $revalidada['price_cents'], 'O fechamento usa a tabela de agora.');
+    }
+
+    public function testQuoteSignatureFollowsTheOAuthAuthorization(): void
+    {
+        $this->taxa('SP', 2500, 3, 7);
+
+        $antes = $this->frete->quoteSignature('01001000', 'SP');
+
+        $this->configuracao('shipping_melhorenvio_authorization', 'autorizacao-nova');
+
+        $this->assertNotSame($antes, $this->frete->quoteSignature('01001000', 'SP'));
     }
 
     private function taxa(string $estado, int $preco, int $minimo, int $maximo): void

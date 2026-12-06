@@ -218,6 +218,39 @@ final class MelhorEnvioServiceTest extends TestCase
         $this->assertCount(2, $segunda);
     }
 
+    public function testCachedQuoteKeepsTheOriginalExpiry(): void
+    {
+        $this->tokens('acesso-1', 'renovacao-1', time() + 3600);
+
+        $produto = MelhorEnvioService::productLine(['id' => 12, 'weight_grams' => 300], 300);
+
+        $primeira = $this->local();
+        $cotacoes = $primeira->quote($this->config(), '01001000', [$produto], 9900);
+
+        $this->assertGreaterThan(time() + 21000, $primeira->quoteExpiresAt());
+
+        $this->pdo->exec('UPDATE shipping_quotes SET expires_at = DATE_ADD(NOW(), INTERVAL 600 SECOND)');
+
+        $segunda = $this->local();
+
+        $this->assertSame($cotacoes, $segunda->quote($this->config(), '01001000', [$produto], 9900));
+        $this->assertGreaterThan(time() + 300, $segunda->quoteExpiresAt());
+        $this->assertLessThan(time() + 1000, $segunda->quoteExpiresAt(), 'O cache não pode esticar a validade da cotação.');
+    }
+
+    public function testCacheSeparatesSandboxFromProductionAndAccounts(): void
+    {
+        $this->tokens('acesso-1', 'renovacao-1', time() + 3600);
+
+        $produto = MelhorEnvioService::productLine(['id' => 13, 'weight_grams' => 300], 300);
+
+        $this->local()->quote($this->config(), '01001000', [$produto], 9900);
+        $this->local()->quote($this->config(['melhorenvio_sandbox' => true]), '01001000', [$produto], 9900);
+        $this->local()->quote($this->config(['melhorenvio_client_id' => '999']), '01001000', [$produto], 9900);
+
+        $this->assertSame(3, (int) $this->pdo->query('SELECT COUNT(*) FROM shipping_quotes')->fetchColumn());
+    }
+
     public function testQuoteRejectsInvalidOriginDestinationAndEmptyCart(): void
     {
         $servico = $this->local();
@@ -253,6 +286,57 @@ final class MelhorEnvioServiceTest extends TestCase
 
         $this->assertFalse($servico->hasToken());
         $this->assertSame(0, $servico->expiresAt());
+        $this->assertSame('', $servico->authorizationId(), 'Desconectar apaga a autorização em uso.');
+    }
+
+    public function testNewAuthorizationInvalidatesCachedQuotesEvenWithTheSameClientId(): void
+    {
+        $this->tokens('acesso-1', 'renovacao-1', time() + 3600);
+
+        $produto = MelhorEnvioService::productLine(['id' => 14, 'weight_grams' => 300], 300);
+
+        $this->local()->quote($this->config(), '01001000', [$produto], 9900);
+
+        $antes = $this->local()->authorizationId();
+
+        $this->assertNotSame('', $antes, 'A cotação precisa guardar a autorização em uso.');
+
+        // A conta foi conectada de novo: mesmo Client ID, outra autorização.
+        $this->assertTrue($this->local()->exchangeCode($this->config(), 'codigo-bom', self::REDIRECT));
+
+        $this->assertNotSame($antes, $this->local()->authorizationId());
+
+        $this->local()->quote($this->config(), '01001000', [$produto], 9900);
+
+        $this->assertSame(
+            2,
+            (int) $this->pdo->query('SELECT COUNT(*) FROM shipping_quotes')->fetchColumn(),
+            'A cotação feita antes da nova autorização não pode ser servida.'
+        );
+    }
+
+    public function testTokenRefreshKeepsTheAuthorizationAndItsCachedQuotes(): void
+    {
+        $this->tokens('acesso-1', 'renovacao-boa', time() + 3600);
+
+        $produto = MelhorEnvioService::productLine(['id' => 15, 'weight_grams' => 300], 300);
+
+        $primeira = $this->local()->quote($this->config(), '01001000', [$produto], 9900);
+
+        // O access token venceu: a renovação normal troca só os tokens.
+        $this->tokens('', 'renovacao-boa', 0);
+
+        $servico = $this->local();
+
+        $this->assertSame('acesso-renovado', $servico->token($this->config()));
+        $this->assertSame('autorizacao-1', $servico->authorizationId());
+
+        $this->stopApi();
+
+        $servida = $this->local()->quote($this->config(), '01001000', [$produto], 9900);
+
+        $this->assertSame($primeira, $servida, 'A renovação do token não pode descartar o cache.');
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM shipping_quotes')->fetchColumn());
     }
 
     public function testProductLineFillsDefaultsAndClampsWeight(): void
@@ -312,8 +396,12 @@ final class MelhorEnvioServiceTest extends TestCase
         return new MelhorEnvioService($this->pdo, $this->apiBase);
     }
 
-    private function tokens(string $acesso, string $renovacao, int $expiraEm): void
-    {
+    private function tokens(
+        string $acesso,
+        string $renovacao,
+        int $expiraEm,
+        string $autorizacao = 'autorizacao-1'
+    ): void {
         $this->setting(
             'shipping_melhorenvio_access_token',
             $acesso === '' ? '' : Crypto::encrypt($acesso)
@@ -323,6 +411,7 @@ final class MelhorEnvioServiceTest extends TestCase
             $renovacao === '' ? '' : Crypto::encrypt($renovacao)
         );
         $this->setting('shipping_melhorenvio_expires_at', (string) $expiraEm);
+        $this->setting('shipping_melhorenvio_authorization', $autorizacao);
     }
 
     private function setting(string $nome, string $valor): void

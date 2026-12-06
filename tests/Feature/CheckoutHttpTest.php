@@ -137,6 +137,122 @@ final class CheckoutHttpTest extends HttpTestCase
         $this->assertSame('/login', $anonimo['location']);
     }
 
+    public function testCheckoutRejectsAQuoteFromBeforeTheCartChanged(): void
+    {
+        [, $endereco] = $this->scenario(10, 2);
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        // Outra aba mudou o carrinho depois de o frete ser cotado.
+        $this->pdo->exec('UPDATE cart_items SET quantity = 1');
+
+        $resposta = $this->request('POST', '/checkout', [
+            'address_id' => (string) $endereco,
+            'shipping' => '',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $this->assertSame(303, $resposta['status']);
+        $this->assertSame('/checkout', $resposta['location']);
+
+        $pagina = $this->page('/checkout', $resposta['cookie']);
+
+        $this->assertSame(
+            'Os itens, os preços ou o endereço mudaram desde a cotação do frete. Confira o checkout e finalize de novo.',
+            $this->flash($pagina['body'])
+        );
+        $this->assertSame(0, $this->quantidade('orders'));
+        $this->assertSame(0, $this->quantidade('stock_movements'));
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, $this->quantidade('cart_items'));
+    }
+
+    public function testCheckoutRejectsAQuoteFromBeforeTheShippingChanged(): void
+    {
+        [, $endereco] = $this->scenario(10, 2);
+        $this->taxa('SP', 2500, 3, 7);
+
+        $cookie = $this->loginAsCustomer();
+        $checkout = $this->page('/checkout', $cookie);
+
+        $this->assertStringContainsString('R$ 25,00', $checkout['body']);
+
+        // A loja reajustou a tabela entre a cotação e o clique em finalizar.
+        $this->taxa('SP', 3900, 3, 7);
+
+        $resposta = $this->request('POST', '/checkout', [
+            'address_id' => (string) $endereco,
+            'shipping' => 'entrega',
+            '_token' => $checkout['csrf'],
+        ], [], $cookie);
+
+        $this->assertSame(303, $resposta['status']);
+
+        $pagina = $this->page('/checkout', $resposta['cookie']);
+
+        $this->assertStringContainsString(
+            'A configuração do frete mudou desde a cotação.',
+            $this->flash($pagina['body'])
+        );
+        $this->assertSame(0, $this->quantidade('orders'));
+        $this->assertSame(10, $this->saldo());
+    }
+
+    public function testCheckoutWithoutAQuoteInTheSessionIsSentBackToReview(): void
+    {
+        [, $endereco] = $this->scenario(10, 2);
+        $this->taxa('SP', 2500, 3, 7);
+
+        $cookie = $this->loginAsCustomer();
+
+        // Token da página do carrinho: o checkout nunca foi aberto, então não
+        // existe retrato da cotação para este endereço.
+        $carrinho = $this->page('/carrinho', $cookie);
+
+        $resposta = $this->request('POST', '/checkout', [
+            'address_id' => (string) $endereco,
+            'shipping' => 'entrega',
+            '_token' => $carrinho['csrf'],
+        ], [], $cookie);
+
+        $this->assertSame(303, $resposta['status']);
+        $this->assertSame('/checkout', $resposta['location']);
+
+        $pagina = $this->page('/checkout', $resposta['cookie']);
+
+        $this->assertSame(
+            'A cotação do frete não está mais no checkout. Confira o frete e finalize de novo.',
+            $this->flash($pagina['body'])
+        );
+        $this->assertSame(0, $this->quantidade('orders'));
+        $this->assertSame(0, $this->quantidade('stock_movements'));
+        $this->assertSame(10, $this->saldo());
+        $this->assertSame(1, $this->quantidade('cart_items'));
+
+        // A visita ao checkout cota de novo e já mostra o frete atual.
+        $this->assertStringContainsString('R$ 25,00', $pagina['body']);
+    }
+
+    private function taxa(string $estado, int $preco, int $minimo, int $maximo): void
+    {
+        $consulta = $this->pdo->prepare(
+            'INSERT INTO shipping_rates (state, price_cents, min_days, max_days)
+             VALUES (:estado, :preco, :minimo, :maximo)
+             ON DUPLICATE KEY UPDATE price_cents = :preco2, min_days = :minimo2, max_days = :maximo2'
+        );
+
+        $consulta->execute([
+            ':estado' => $estado,
+            ':preco' => $preco,
+            ':minimo' => $minimo,
+            ':maximo' => $maximo,
+            ':preco2' => $preco,
+            ':minimo2' => $minimo,
+            ':maximo2' => $maximo,
+        ]);
+    }
+
     /**
      * @return array{0: int, 1: int, 2: int}
      */
