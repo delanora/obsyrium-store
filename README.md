@@ -407,6 +407,36 @@ Regras comerciais que valem agora e depois da integração:
 
 A gravação é atômica: o formulário é validado inteiro (percentual 0–100, parcelas 1–12, parcela mínima positiva até R$ 1.000.000,00, booleanos estritamente `0`/`1`, pelo menos uma modalidade ligada, arrays recusados) e as seis chaves entram numa única instrução dentro de uma transação. A leitura anterior acontece na mesma transação e com as linhas de `settings` bloqueadas (`SELECT ... FOR UPDATE`): as chaves ausentes são criadas com os padrões antes do bloqueio, então até a primeira configuração fica serializada — duas telas abertas numa instalação nova não gravam em paralelo. A auditoria `pagamentos.config` (autor, data e a descrição “Percentual do Pix: 5% → 10%” para cada campo alterado) é gravada **na mesma transação**, a partir dos valores que ela própria escreveu, sem releitura depois do commit; se a auditoria falhar, o rollback desfaz configuração e registro juntos. Mudanças que não cabem nos 255 caracteres da coluna viram registros separados, sem truncamento. O desconto do Pix é calculado em centavos inteiros, meio para cima, e a leitura do valor digitado também é inteira: mais de doze dígitos na parte em reais é recusado em vez de estourar a conversão. Salvar invalida a leitura da requisição, então a vitrine renova as condições na chamada seguinte e volta a uma leitura só por requisição.
 
+### 10.2 Modelo financeiro e estados (Etapa 02)
+
+A cobrança deixou de ser um rascunho: agora existe o domínio que as próximas etapas vão usar, sem gateway, sem webhook e sem alterar checkout, pedido, estoque ou cupom. Quatro tabelas novas e uma evolução incremental de `payments` (migrations `000041` a `000045`; nenhuma migration histórica foi alterada):
+
+| Tabela | Papel | Ligações e chaves |
+| --- | --- | --- |
+| `payments` | A cobrança do pedido: provedor, modalidade, moeda, valor em centavos, parcelas, situação, identificador externo, vencimento, aprovação (`paid_at`) e o retrato comercial imutável em JSON | FK para `orders` com `ON DELETE RESTRICT`; única por `(provider, external_id)`; `approved_order_id` com índice único garante no máximo uma cobrança aprovada por pedido |
+| `payment_attempts` | Cada tentativa da cobrança: situação, chave de idempotência, identificador do provedor, resultado sanitizado e erro | FK para `payments` com `RESTRICT`; chave de idempotência única; `(provider, provider_attempt_id)` único; valor positivo |
+| `payment_transactions` | Histórico só de acréscimo: criação, transições, tentativas, aprovação e reembolsos, com valor, moeda, origem, autor e identificador externo | FKs para cobrança, tentativa e reembolso, todas `RESTRICT`; sem `updated_at` |
+| `payment_refunds` | Reembolso total ou parcial: valor, situação, motivo, identificador externo e idempotência | FK para `payments` com `RESTRICT`; idempotência única; `(provider, external_id)` único; valor positivo |
+| `payment_inconsistencies` | Divergências para conciliação: pagamento externo sem cobrança, valor/moeda diferentes, cobrança duplicada e aprovação após fechamento | FKs opcionais para pedido e cobrança, `RESTRICT`; única por `(provider, kind, external_id)` |
+
+A FK de `payments` para `orders` deixou de ser `CASCADE`: apagar um pedido não apaga mais o histórico financeiro. Pagamentos legados são preservados na atualização — as colunas novas entram com padrão (`BRL`, uma parcela) e o retrato fica nulo até a primeira cobrança criada pelo domínio. Nenhuma cobrança, aprovação ou identificador é inventado retroativamente.
+
+**Responsabilidades.** `PaymentService` abre cobranças, cria tentativas, aprova, recusa, expira e cancela; `PaymentRefundService` solicita, confirma e recusa reembolsos; `PaymentRepository` e `PaymentRefundRepository` só fazem SQL; `PaymentState` centraliza a matriz de transições; `PaymentSnapshot` monta o retrato financeiro com `Price`, `CommercialTerms` e `PaymentSettingsService`. `OrderService` e `AdminController` não foram ampliados. Nada fala com o provedor e nenhum método altera o pedido.
+
+**Situações da cobrança.** `pendente → processando → aprovado | incerto | recusado | expirado | cancelado`; `incerto → aprovado | recusado | expirado | cancelado`; `aprovado → reembolsado` (só no reembolso total). `recusado`, `expirado`, `cancelado` e `reembolsado` são finais. Reembolso parcial mantém a cobrança aprovada.
+
+**Situações da tentativa.** `pendente → processando → aprovada | recusada | incerta | cancelada | expirada`; `incerta → aprovada | recusada | cancelada | expirada`. Uma tentativa aberta (`pendente`, `processando` ou `incerta`) impede nova tentativa na mesma cobrança. Recusa de tentativa não cancela o pedido e, fora do caso incerto, deixa a cobrança pendente para nova tentativa; recusa que resolve incerteza fecha a cobrança como recusada.
+
+**Situações do reembolso.** `pendente → processando → confirmado | recusado | cancelado`. A soma de pendentes, em processamento e confirmados nunca passa do valor aprovado; a cobrança só vira `reembolsado` quando o total confirmado alcança o valor aprovado.
+
+**Compatibilidade com o pedido.** Nesta etapa a matriz é só de leitura: nenhuma transição financeira muda `orders`. Aprovar não marca o pedido como pago, não baixa estoque e não consome cupom; recusar não cancela o pedido; cancelar a cobrança não devolve estoque. Aprovação tardia (cobrança já cancelada/expirada/recusada), aprovação de pedido cancelado, cobrança duplicada e valor ou moeda divergentes viram `payment_inconsistencies` para conciliação, sem apagar o registro externo e sem confirmar o pedido automaticamente. A ligação automática pedido ↔ cobrança, a reserva de estoque, o ciclo de cupom e a expiração agendada entram nas Etapas 03, 04 e 05.
+
+**Integridade monetária.** O retrato guarda subtotal, desconto de cupom, desconto da modalidade, frete, total, modalidade, parcelas, moeda e as condições contratadas (Pix, cartão, máximo e mínimo de parcelas, acumulação, provedor e validade), todo em centavos inteiros. O Pix incide só sobre os produtos depois do cupom e nunca sobre o frete; com a acumulação desligada, cupom e Pix não se somam — o cupom prevalece e o desconto da modalidade fica zero, decisão comercial ainda em aberto. O total do retrato tem de ser exatamente o total do pedido: como o checkout atual não aplica desconto por modalidade, uma cobrança Pix com desconto sobre pedido sem esse desconto é recusada em vez de cobrar valor diferente. O retrato nunca é reescrito: mudar `/admin/pagamentos` afeta só cobranças novas.
+
+**Concorrência e idempotência.** Toda escrita roda em transação com a cobrança travada (`SELECT ... FOR UPDATE`). Abrir cobrança trava o pedido; aprovar e reembolsar travam a cobrança antes de ler tentativas/reembolsos; o índice único de aprovação e as chaves de idempotência fecham as corridas no banco. Repetir uma chamada idempotente devolve o registro existente sem novo evento; chave reutilizada com outros dados é recusada. Cobrança com resultado incerto bloqueia novas tentativas e novas cobranças do mesmo pedido até ser aprovada, recusada, expirada ou cancelada. O histórico entra na mesma transação: se a linha de `payment_transactions` falhar, cobrança, tentativa ou reembolso desfazem juntos.
+
+**Limites atuais.** Não há Mercado Pago, chamadas HTTP, credenciais, SDK, endpoints, webhooks, cron, expiração automática, reserva de estoque, alteração de cupom ou tela financeira. `PaymentService::expire()` existe para ser chamado explicitamente; o agendamento fica para a Etapa 04. Pagamentos legados continuam apenas legíveis pelo domínio: não são convertidos, aprovados nem apagados.
+
 ## 11. Banco de dados
 
 - Alterações de schema devem ser versionadas em migrations.
@@ -535,7 +565,7 @@ Cada integração tem configuração própria, tratamento de falhas, logs sem da
 |---|---|---|
 | Frete (Melhor Envio) | Implementada | OAuth pelo painel, cotação por CEP com peso e medidas e desconexão. Sem conta conectada ou sem resposta da API, a loja cai na tabela por estado (`ShippingService`). |
 | E-mail (SMTP) | Implementada | PHPMailer com a conta do `.env`; seis avisos transacionais (conta criada, pedido recebido, pago, enviado, cancelado e entregue) e o link de redefinição de senha, enviados depois da resposta (`AfterResponse`). |
-| Pagamento | Pendente (Fase 6) | O pedido nasce `aguardando_pagamento` e a tabela `payments` existe vazia, à espera do provedor. Nenhuma cobrança é feita pelo site hoje. |
+| Pagamento | Domínio pronto, gateway pendente (Etapas 03/04) | O pedido nasce `aguardando_pagamento` e o modelo de cobranças, tentativas, transações, reembolsos e inconsistências existe (seção 10.2), sem chamadas ao provedor. Nenhuma cobrança é feita pelo site hoje. |
 
 ## 15. Documentação complementar
 
@@ -753,7 +783,7 @@ O ícone de pessoa no cabeçalho aponta para `/conta` quando há sessão aberta;
 
 O fechamento do carrinho virou pedido: o checkout grava `orders` + `order_items`, baixa o estoque e esvazia o carrinho numa transação só; a aba Compras lista o histórico.
 
-- Migration `database/migrations/2026_11_16_000011_create_orders_tables.php` cria `orders`, `order_items` e `payments`. `payments` nasce vazia: o gateway da Fase 6 grava ali a cobrança ligada ao pedido.
+- Migration `database/migrations/2026_11_16_000011_create_orders_tables.php` cria `orders`, `order_items` e `payments`. As migrations `000041` a `000045` evoluíram `payments` e criaram tentativas, transações, reembolsos e inconsistências (seção 10.2); o checkout ainda não grava cobrança.
 - `orders` guarda o retrato da venda: número legível (`OBS-000042`, derivado do id), situação (`aguardando_pagamento`, `pago`, `enviado`, `entregue`, `cancelado`), peças, subtotal, frete (0 por enquanto), total e o endereço de entrega copiado cifrado (`ship_*`). Mudar o endereço no perfil depois não altera pedido antigo.
 - `order_items` copia nome, slug, tamanho, SKU, preço unitário e total da linha. `variant_id` aceita `NULL` (`ON DELETE SET NULL`) para o histórico sobreviver à exclusão de uma variação.
 - `App\Services\OrderService::place()` cuida do fechamento dentro da transação: trava as linhas do carrinho (`FOR UPDATE`, em ordem de `variant_id` para não cruzar com o `CartService`), confere produto ativo e estoque disponível, grava pedido e itens, debita `stock.quantity` com a mesma condição no `WHERE` e apaga os itens do carrinho. Qualquer falha desfaz tudo e o aviso diz qual item precisa de ajuste.
