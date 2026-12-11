@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Support\PaymentMetadata;
 use JsonException;
 use PDO;
 use PDOException;
@@ -47,13 +48,13 @@ final class PaymentRepository
     /**
      * @return array<string, mixed>|null
      */
-    public function findOrderById(int $id): ?array
+    public function findOrderById(int $id, bool $lock = false): ?array
     {
         $consulta = $this->pdo->prepare(
             'SELECT id, number, user_id, status, subtotal_cents, discount_cents, shipping_cents, total_cents, coupon_code
                FROM orders
               WHERE id = :id
-              LIMIT 1'
+              LIMIT 1' . ($lock ? ' FOR UPDATE' : '')
         );
         $consulta->execute([':id' => $id]);
 
@@ -120,13 +121,18 @@ final class PaymentRepository
     }
 
     /**
+     * Cobrança que já recebeu dinheiro: aprovada ou reembolsada. Reembolso
+     * integral não libera o pedido para outra cobrança — o dinheiro entrou e
+     * voltou, e a nova cobrança exige conciliação.
+     *
      * @return array<string, mixed>|null
      */
     public function approvedChargeForOrder(int $orderId, bool $lock = false): ?array
     {
         $consulta = $this->pdo->prepare(
             "SELECT * FROM payments
-              WHERE order_id = :pedido AND status = 'aprovado'
+              WHERE order_id = :pedido AND status IN ('aprovado', 'reembolsado')
+              ORDER BY id ASC
               LIMIT 1" . ($lock ? ' FOR UPDATE' : '')
         );
         $consulta->execute([':pedido' => $orderId]);
@@ -146,6 +152,26 @@ final class PaymentRepository
         $consulta = $this->pdo->prepare(
             "SELECT * FROM payments
               WHERE order_id = :pedido AND status = 'incerto'
+              LIMIT 1" . ($lock ? ' FOR UPDATE' : '')
+        );
+        $consulta->execute([':pedido' => $orderId]);
+
+        return self::row($consulta->fetch());
+    }
+
+    /**
+     * Cobrança ainda aberta do pedido. Enquanto existir uma pendente,
+     * processando ou incerta, o pedido não aceita outra cobrança.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function openChargeForOrder(int $orderId, bool $lock = false): ?array
+    {
+        $consulta = $this->pdo->prepare(
+            "SELECT * FROM payments
+              WHERE order_id = :pedido
+                AND status IN ('pendente', 'processando', 'incerto')
+              ORDER BY id ASC
               LIMIT 1" . ($lock ? ' FOR UPDATE' : '')
         );
         $consulta->execute([':pedido' => $orderId]);
@@ -198,10 +224,10 @@ final class PaymentRepository
             ':valor' => (int) $dados['amount_cents'],
             ':parcelas' => (int) $dados['installments'],
             ':chave' => (string) $dados['idempotency_key'],
-            ':externo' => $dados['provider_attempt_id'] ?? null,
-            ':resultado' => self::json($dados['result'] ?? null),
-            ':codigo' => $dados['error_code'] ?? null,
-            ':mensagem' => $dados['error_message'] ?? null,
+            ':externo' => PaymentMetadata::externalId($dados['provider_attempt_id'] ?? null),
+            ':resultado' => self::json(PaymentMetadata::result($dados['result'] ?? null)),
+            ':codigo' => PaymentMetadata::text($dados['error_code'] ?? null, 60),
+            ':mensagem' => PaymentMetadata::text($dados['error_message'] ?? null),
         ]);
 
         return (int) $this->pdo->lastInsertId();
@@ -296,12 +322,12 @@ final class PaymentRepository
             ':tipo' => (string) $dados['type'],
             ':de' => $dados['from_status'] ?? null,
             ':para' => $dados['to_status'] ?? null,
-            ':valor' => (int) ($dados['amount_cents'] ?? 0),
-            ':moeda' => (string) ($dados['currency'] ?? 'BRL'),
+            ':valor' => PaymentMetadata::amount($dados['amount_cents'] ?? 0, true, true) ?? 0,
+            ':moeda' => PaymentMetadata::currency($dados['currency'] ?? null) ?? 'BRL',
             ':origem' => (string) $dados['origin'],
-            ':externo' => $dados['external_id'] ?? null,
-            ':autor' => $dados['actor'] ?? null,
-            ':nota' => $dados['note'] ?? null,
+            ':externo' => PaymentMetadata::externalId($dados['external_id'] ?? null),
+            ':autor' => PaymentMetadata::text($dados['actor'] ?? null, 80),
+            ':nota' => PaymentMetadata::text($dados['note'] ?? null),
         ]);
 
         return (int) $this->pdo->lastInsertId();
@@ -334,16 +360,31 @@ final class PaymentRepository
                 (:provedor, :tipo, :pedido, :cobranca, :externo, :valor, :moeda, :detalhes)'
         );
 
+        $valor = $dados['amount_cents'] ?? null;
+        $valor = is_int($valor) && $valor >= 0 && $valor <= PaymentMetadata::MAX_AMOUNT_CENTS
+            ? $valor
+            : null;
+
+        $moeda = $dados['currency'] ?? null;
+        $moeda = is_string($moeda) && preg_match('/^[A-Z]{3}$/', strtoupper(trim($moeda))) === 1
+            ? strtoupper(trim($moeda))
+            : null;
+
+        $externo = $dados['external_id'] ?? null;
+        $externo = is_string($externo) && $externo !== ''
+            ? mb_substr(trim($externo), 0, PaymentMetadata::MAX_EXTERNAL_ID)
+            : null;
+
         try {
             $consulta->execute([
-                ':provedor' => (string) $dados['provider'],
-                ':tipo' => (string) $dados['kind'],
+                ':provedor' => mb_substr((string) $dados['provider'], 0, 30),
+                ':tipo' => mb_substr((string) $dados['kind'], 0, 40),
                 ':pedido' => $dados['order_id'] ?? null,
                 ':cobranca' => $dados['payment_id'] ?? null,
-                ':externo' => $dados['external_id'] ?? null,
-                ':valor' => $dados['amount_cents'] ?? null,
-                ':moeda' => $dados['currency'] ?? null,
-                ':detalhes' => self::json($dados['details'] ?? null),
+                ':externo' => $externo,
+                ':valor' => $valor,
+                ':moeda' => $moeda,
+                ':detalhes' => self::json(PaymentMetadata::details($dados['details'] ?? null)),
             ]);
         } catch (PDOException $erro) {
             if ($erro->getCode() === '23000') {

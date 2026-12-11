@@ -39,6 +39,7 @@ final class PaymentConcurrencyTest extends TestCase
         $resultado = $servico->approve($id, [
             'external_id' => 'MP-CONCORRENTE-1',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]);
 
         $this->assertSame(PaymentService::LOCK_ERROR, $resultado['error']);
@@ -50,6 +51,7 @@ final class PaymentConcurrencyTest extends TestCase
         $segunda = $servico->approve($id, [
             'external_id' => 'MP-CONCORRENTE-1',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]);
 
         $this->assertArrayNotHasKey('error', $segunda);
@@ -66,6 +68,7 @@ final class PaymentConcurrencyTest extends TestCase
         $this->assertArrayNotHasKey('error', (new PaymentService($this->pdo))->approve($id, [
             'external_id' => 'MP-CONCORRENTE-REFUND',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]));
 
         $bloqueio = SecondConnection::open(1);
@@ -105,6 +108,7 @@ final class PaymentConcurrencyTest extends TestCase
         $this->assertArrayNotHasKey('error', (new PaymentService($this->pdo))->approve((int) $primeira['id'], [
             'external_id' => 'MP-UNICA-1',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]));
 
         $segundaId = $this->inserirCobrancaPendente($orderId);
@@ -131,6 +135,7 @@ final class PaymentConcurrencyTest extends TestCase
         (new PaymentService($this->pdo))->approve($id, [
             'external_id' => 'MP-SOMA-1',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]);
 
         $reembolsos = new PaymentRefundService($this->pdo);

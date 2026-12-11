@@ -6,19 +6,27 @@ namespace App\Services;
 
 use App\Repositories\PaymentRefundRepository;
 use App\Repositories\PaymentRepository;
+use App\Support\PaymentMetadata;
 use App\Support\PaymentState;
+use InvalidArgumentException;
 use PDO;
 use PDOException;
 use Throwable;
 
 /**
- * Reembolsos: solicitação, confirmação e recusa.
+ * Reembolsos: solicitação, processamento, confirmação e recusa.
  *
- * Só cobrança aprovada recebe reembolso. A soma dos reembolsos pendentes, em
- * processamento e confirmados nunca passa do valor aprovado — a conferência
- * acontece com a cobrança travada, então duas solicitações simultâneas não
- * furam o limite. A cobrança só vira `reembolsado` quando o total confirmado
- * alcança o valor aprovado; reembolso parcial a mantém aprovada.
+ * Só cobrança aprovada (ou já reembolsada) recebe reembolso. A soma dos
+ * reembolsos pendentes, em processamento e confirmados nunca passa do valor
+ * aprovado — a conferência usa leitura travada, com a cobrança já travada, de
+ * modo que duas solicitações simultâneas não furam o limite. A cobrança só
+ * vira `reembolsado` quando o total confirmado alcança o valor aprovado, e
+ * essa transição acontece uma única vez mesmo com duas confirmações parciais
+ * concorrentes: a leitura do total confirmado é atual, não o retrato anterior
+ * ao bloqueio.
+ *
+ * Reembolso integral não libera o pedido para outra cobrança: o identificador
+ * de aprovação continua gravado e a nova cobrança exige conciliação.
  *
  * Nada aqui chama o provedor, apaga cobrança ou altera o pedido: nesta etapa
  * o reembolso é registro e histórico, à espera da integração da Etapa 05.
@@ -43,6 +51,16 @@ final class PaymentRefundService
 
     public const INVALID_EXTERNAL_ID = 'Informe o identificador externo do reembolso.';
 
+    public const EXTERNAL_ID_IN_USE = 'Este identificador externo já está vinculado a outro reembolso.';
+
+    public const EXTERNAL_ID_CONFLICT = 'Este reembolso já está vinculado a outro identificador externo.';
+
+    public const CURRENCY_DIVERGES = 'A moeda do reembolso não corresponde à da cobrança.';
+
+    public const AMOUNT_DIVERGES = 'O valor do reembolso não corresponde ao registrado.';
+
+    public const INVALID_METADATA = 'Os dados de apoio da operação têm formato inválido.';
+
     public const INVALID_TRANSITION = 'Esta mudança de situação do reembolso não é válida.';
 
     public const LOCK_ERROR = 'Outra operação financeira está em andamento para esta cobrança. Tente de novo em instantes.';
@@ -64,23 +82,46 @@ final class PaymentRefundService
      */
     public function request(int $chargeId, array $dados): array
     {
-        $valor = filter_var($dados['amount_cents'] ?? null, FILTER_VALIDATE_INT);
-        $motivo = $this->reason((string) ($dados['reason'] ?? ''));
-        $chave = trim((string) ($dados['idempotency_key'] ?? ''));
-
-        if ($valor === false || $valor <= 0) {
+        try {
+            $valor = PaymentMetadata::amount($dados['amount_cents'] ?? null);
+        } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_AMOUNT];
         }
 
-        if ($motivo === null) {
+        if ($valor === null) {
+            return ['error' => self::INVALID_AMOUNT];
+        }
+
+        try {
+            $motivo = PaymentMetadata::text($dados['reason'] ?? null, 200);
+        } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_REASON];
         }
+
+        if ($motivo === null || mb_strlen($motivo) < 3) {
+            return ['error' => self::INVALID_REASON];
+        }
+
+        try {
+            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
+        }
+
+        $chave = is_string($dados['idempotency_key'] ?? null) ? trim($dados['idempotency_key']) : '';
 
         if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/', $chave) !== 1) {
             return ['error' => self::INVALID_KEY];
         }
 
-        return $this->locked(function () use ($chargeId, $valor, $motivo, $chave, $dados): array {
+        $cobrancaLida = $this->payments->findCharge($chargeId);
+
+        if ($cobrancaLida === null) {
+            return ['error' => self::CHARGE_NOT_FOUND];
+        }
+
+        return $this->locked(function () use ($chargeId, $valor, $motivo, $chave, $autor, $cobrancaLida): array {
+            $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
             $cobranca = $this->payments->findCharge($chargeId, true);
 
             if ($cobranca === null) {
@@ -90,16 +131,17 @@ final class PaymentRefundService
             $existente = $this->refunds->findByKey($chave, true);
 
             if ($existente !== null) {
-                return (int) $existente['payment_id'] === $chargeId && (int) $existente['amount_cents'] === $valor
+                return (int) $existente['payment_id'] === $chargeId
+                    && (int) $existente['amount_cents'] === $valor
                     ? ['refund' => $existente, 'replayed' => true]
                     : ['error' => self::IDEMPOTENCY_REUSED];
             }
 
-            if ((string) $cobranca['status'] !== 'aprovado') {
+            if (!in_array((string) $cobranca['status'], ['aprovado', 'reembolsado'], true)) {
                 return ['error' => self::NOT_APPROVED];
             }
 
-            $comprometido = $this->refunds->reservedTotal($chargeId);
+            $comprometido = $this->refunds->reservedTotal($chargeId, true);
             $disponivel = (int) $cobranca['amount_cents'] - $comprometido;
 
             if ($valor > $disponivel) {
@@ -115,7 +157,7 @@ final class PaymentRefundService
                 'reason' => $motivo,
                 'idempotency_key' => $chave,
                 'requested_by' => 'loja',
-                'actor' => $this->short((string) ($dados['actor'] ?? ''), 80),
+                'actor' => $autor,
             ]);
 
             $this->payments->insertTransaction([
@@ -128,7 +170,7 @@ final class PaymentRefundService
                 'currency' => (string) $cobranca['currency'],
                 'origin' => 'loja',
                 'note' => $motivo,
-                'actor' => $this->short((string) ($dados['actor'] ?? ''), 80),
+                'actor' => $autor,
             ]);
 
             return ['refund' => $this->refunds->find($reembolsoId), 'replayed' => false];
@@ -136,38 +178,194 @@ final class PaymentRefundService
     }
 
     /**
+     * Início explícito do processamento de um reembolso. Repetir quando ele já
+     * está processando devolve o mesmo estado sem novo evento.
+     *
+     * @param array<string, mixed> $dados note, actor
+     *
+     * @return array<string, mixed>
+     */
+    public function startProcessing(int $refundId, array $dados = []): array
+    {
+        try {
+            $nota = PaymentMetadata::text($dados['note'] ?? null);
+            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
+        }
+
+        $reembolsoLido = $this->refunds->find($refundId);
+
+        if ($reembolsoLido === null) {
+            return ['error' => self::REFUND_NOT_FOUND];
+        }
+
+        $cobrancaLida = $this->payments->findCharge((int) $reembolsoLido['payment_id']);
+
+        if ($cobrancaLida === null) {
+            return ['error' => self::CHARGE_NOT_FOUND];
+        }
+
+        return $this->locked(function () use ($refundId, $nota, $autor, $cobrancaLida): array {
+            $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
+            $cobranca = $this->payments->findCharge((int) $cobrancaLida['id'], true);
+            $reembolso = $this->refunds->find($refundId, true);
+
+            if ($cobranca === null) {
+                return ['error' => self::CHARGE_NOT_FOUND];
+            }
+
+            if ($reembolso === null) {
+                return ['error' => self::REFUND_NOT_FOUND];
+            }
+
+            if ((string) $reembolso['status'] === 'processando') {
+                return ['refund' => $reembolso, 'charge' => $cobranca, 'replayed' => true];
+            }
+
+            if (!PaymentState::refundCan((string) $reembolso['status'], 'processando')) {
+                return ['error' => self::INVALID_TRANSITION];
+            }
+
+            $this->refunds->update($refundId, ['status' => 'processando']);
+
+            $this->payments->insertTransaction([
+                'payment_id' => (int) $cobranca['id'],
+                'refund_id' => $refundId,
+                'type' => 'reembolso.processando',
+                'from_status' => (string) $reembolso['status'],
+                'to_status' => 'processando',
+                'amount_cents' => (int) $reembolso['amount_cents'],
+                'currency' => (string) $cobranca['currency'],
+                'origin' => 'loja',
+                'actor' => $autor,
+                'note' => $nota,
+            ]);
+
+            return [
+                'refund' => $this->refunds->find($refundId),
+                'charge' => $cobranca,
+                'replayed' => false,
+            ];
+        });
+    }
+
+    /**
+     * Confirmação do reembolso no provedor.
+     *
+     * Os dados são conferidos antes de qualquer sucesso idempotente: moeda da
+     * cobrança, valor registrado, identificador externo único e situação
+     * válida. O total confirmado é lido de forma atual, com a cobrança
+     * travada; duas confirmações parciais simultâneas que somam o valor
+     * aprovado produzem exatamente uma transição para `reembolsado`.
+     *
      * @param array<string, mixed> $dados external_id, actor, note
      *
      * @return array<string, mixed>
      */
     public function confirm(int $refundId, array $dados = []): array
     {
-        $externo = trim((string) ($dados['external_id'] ?? ''));
+        try {
+            $externo = PaymentMetadata::externalId($dados['external_id'] ?? null);
+            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+            $nota = PaymentMetadata::text($dados['note'] ?? null);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
+        }
 
-        if ($externo === '' || mb_strlen($externo) > 120) {
+        if ($externo === null) {
             return ['error' => self::INVALID_EXTERNAL_ID];
         }
 
-        return $this->locked(function () use ($refundId, $dados, $externo): array {
-            $reembolso = $this->refunds->find($refundId);
+        $reembolsoLido = $this->refunds->find($refundId);
 
-            if ($reembolso === null) {
-                return ['error' => self::REFUND_NOT_FOUND];
-            }
+        if ($reembolsoLido === null) {
+            return ['error' => self::REFUND_NOT_FOUND];
+        }
 
-            $cobranca = $this->payments->findCharge((int) $reembolso['payment_id'], true);
+        $cobrancaLida = $this->payments->findCharge((int) $reembolsoLido['payment_id']);
+
+        if ($cobrancaLida === null) {
+            return ['error' => self::CHARGE_NOT_FOUND];
+        }
+
+        return $this->locked(function () use (
+            $refundId,
+            $externo,
+            $autor,
+            $nota,
+            $reembolsoLido,
+            $cobrancaLida
+        ): array {
+            $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
+            $cobranca = $this->payments->findCharge((int) $cobrancaLida['id'], true);
+            $reembolso = $this->refunds->find($refundId, true);
 
             if ($cobranca === null) {
                 return ['error' => self::CHARGE_NOT_FOUND];
             }
 
-            $reembolso = $this->refunds->find($refundId, true);
+            if ($reembolso === null) {
+                return ['error' => self::REFUND_NOT_FOUND];
+            }
 
-            if (
-                (string) $reembolso['status'] === 'confirmado'
-                && (string) $reembolso['external_id'] === $externo
-            ) {
-                return ['refund' => $reembolso, 'charge' => $cobranca, 'replayed' => true];
+            if (!in_array((string) $cobranca['status'], ['aprovado', 'reembolsado'], true)) {
+                return ['error' => self::NOT_APPROVED];
+            }
+
+            $valor = (int) $reembolso['amount_cents'];
+            $moeda = (string) $reembolso['currency'];
+
+            if ($valor <= 0 || $valor > (int) $cobranca['amount_cents']) {
+                $this->inconsistency($cobranca, $reembolso, 'reembolso_valor_invalido', [
+                    'refund_cents' => $valor,
+                    'approved_cents' => (int) $cobranca['amount_cents'],
+                ]);
+
+                return ['error' => self::AMOUNT_DIVERGES];
+            }
+
+            if ($moeda !== (string) $cobranca['currency']) {
+                $this->inconsistency($cobranca, $reembolso, 'reembolso_moeda_divergente', [
+                    'expected_currency' => (string) $cobranca['currency'],
+                    'received_currency' => $moeda,
+                ]);
+
+                return ['error' => self::CURRENCY_DIVERGES];
+            }
+
+            $outro = $this->refunds->findByExternalId((string) $reembolso['provider'], $externo, true);
+
+            if ($outro !== null && (int) $outro['id'] !== $refundId) {
+                $this->inconsistency($cobranca, $reembolso, 'reembolso_externo_duplicado', [
+                    'other_refund_id' => (int) $outro['id'],
+                ]);
+
+                return ['error' => self::EXTERNAL_ID_IN_USE];
+            }
+
+            $vinculado = $reembolso['external_id'] === null ? null : (string) $reembolso['external_id'];
+
+            if ((string) $reembolso['status'] === 'confirmado') {
+                if ($vinculado === $externo) {
+                    return ['refund' => $reembolso, 'charge' => $cobranca, 'replayed' => true];
+                }
+
+                $this->inconsistency($cobranca, $reembolso, 'reembolso_identificador_divergente', [
+                    'expected_external_id' => $vinculado,
+                    'received_external_id' => $externo,
+                ]);
+
+                return ['error' => self::EXTERNAL_ID_CONFLICT];
+            }
+
+            if ($vinculado !== null && $vinculado !== $externo) {
+                $this->inconsistency($cobranca, $reembolso, 'reembolso_identificador_divergente', [
+                    'expected_external_id' => $vinculado,
+                    'received_external_id' => $externo,
+                ]);
+
+                return ['error' => self::EXTERNAL_ID_CONFLICT];
             }
 
             if (!PaymentState::refundCan((string) $reembolso['status'], 'confirmado')) {
@@ -180,7 +378,7 @@ final class PaymentRefundService
                 'status' => 'confirmado',
                 'external_id' => $externo,
                 'confirmed_at' => gmdate('Y-m-d H:i:s'),
-                'actor' => $this->short((string) ($dados['actor'] ?? ''), 80),
+                'actor' => $autor,
             ]);
 
             $this->payments->insertTransaction([
@@ -189,23 +387,20 @@ final class PaymentRefundService
                 'type' => 'reembolso.confirmado',
                 'from_status' => $de,
                 'to_status' => 'confirmado',
-                'amount_cents' => (int) $reembolso['amount_cents'],
+                'amount_cents' => $valor,
                 'currency' => (string) $cobranca['currency'],
                 'origin' => 'loja',
                 'external_id' => $externo,
-                'note' => $this->short((string) ($dados['note'] ?? ''), 255),
+                'note' => $nota,
             ]);
 
-            $confirmado = $this->refunds->confirmedTotal((int) $cobranca['id']);
+            $confirmado = $this->refunds->confirmedTotal((int) $cobranca['id'], true);
 
             if (
                 $confirmado === (int) $cobranca['amount_cents']
                 && PaymentState::chargeCan((string) $cobranca['status'], 'reembolsado')
             ) {
-                $this->payments->updateCharge((int) $cobranca['id'], [
-                    'status' => 'reembolsado',
-                    'approved_order_id' => null,
-                ]);
+                $this->payments->updateCharge((int) $cobranca['id'], ['status' => 'reembolsado']);
                 $this->payments->insertTransaction([
                     'payment_id' => (int) $cobranca['id'],
                     'refund_id' => $refundId,
@@ -233,26 +428,44 @@ final class PaymentRefundService
      */
     public function refuse(int $refundId, array $dados = []): array
     {
-        return $this->locked(function () use ($refundId, $dados): array {
-            $reembolso = $this->refunds->find($refundId);
+        try {
+            $motivo = PaymentMetadata::text($dados['note'] ?? $dados['reason'] ?? null);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
+        }
 
-            if ($reembolso === null) {
-                return ['error' => self::REFUND_NOT_FOUND];
-            }
+        $reembolsoLido = $this->refunds->find($refundId);
 
-            $cobranca = $this->payments->findCharge((int) $reembolso['payment_id'], true);
+        if ($reembolsoLido === null) {
+            return ['error' => self::REFUND_NOT_FOUND];
+        }
+
+        $cobrancaLida = $this->payments->findCharge((int) $reembolsoLido['payment_id']);
+
+        if ($cobrancaLida === null) {
+            return ['error' => self::CHARGE_NOT_FOUND];
+        }
+
+        return $this->locked(function () use ($refundId, $motivo, $cobrancaLida): array {
+            $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
+            $cobranca = $this->payments->findCharge((int) $cobrancaLida['id'], true);
+            $reembolso = $this->refunds->find($refundId, true);
 
             if ($cobranca === null) {
                 return ['error' => self::CHARGE_NOT_FOUND];
             }
 
-            $reembolso = $this->refunds->find($refundId, true);
+            if ($reembolso === null) {
+                return ['error' => self::REFUND_NOT_FOUND];
+            }
+
+            if ((string) $reembolso['status'] === 'recusado') {
+                return ['refund' => $reembolso, 'charge' => $cobranca, 'replayed' => true];
+            }
 
             if (!PaymentState::refundCan((string) $reembolso['status'], 'recusado')) {
                 return ['error' => self::INVALID_TRANSITION];
             }
-
-            $motivo = $this->short((string) ($dados['note'] ?? ($dados['reason'] ?? '')), 255);
 
             $this->refunds->update($refundId, ['status' => 'recusado']);
 
@@ -280,18 +493,23 @@ final class PaymentRefundService
         return $this->refunds->forCharge($chargeId);
     }
 
-    private function reason(string $reason): ?string
+    /**
+     * @param array<string, mixed> $cobranca
+     * @param array<string, mixed> $reembolso
+     * @param array<string, mixed> $detalhes
+     */
+    private function inconsistency(array $cobranca, array $reembolso, string $kind, array $detalhes): void
     {
-        $texto = trim(preg_replace('/\s+/u', ' ', $reason) ?? '');
-
-        return mb_strlen($texto) >= 3 && mb_strlen($texto) <= 200 ? $texto : null;
-    }
-
-    private function short(string $valor, int $limite): ?string
-    {
-        $texto = trim($valor);
-
-        return $texto === '' ? null : mb_substr($texto, 0, $limite);
+        $this->payments->insertInconsistency([
+            'provider' => (string) $cobranca['provider'],
+            'kind' => $kind,
+            'order_id' => (int) $cobranca['order_id'],
+            'payment_id' => (int) $cobranca['id'],
+            'external_id' => $reembolso['external_id'] ?? null,
+            'amount_cents' => (int) $reembolso['amount_cents'],
+            'currency' => (string) $reembolso['currency'],
+            'details' => $detalhes,
+        ]);
     }
 
     /**

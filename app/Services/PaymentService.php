@@ -6,29 +6,35 @@ namespace App\Services;
 
 use App\Repositories\PaymentRepository;
 use App\Support\CommercialTerms;
+use App\Support\PaymentMetadata;
 use App\Support\PaymentSnapshot;
 use App\Support\PaymentState;
 use App\Support\Price;
+use InvalidArgumentException;
 use PDO;
 use PDOException;
 use Throwable;
 
 /**
- * Cobranças: abrir, tentar, aprovar, recusar, expirar e cancelar.
+ * Cobranças: abrir, processar, tentar, aprovar, recusar, expirar e cancelar.
  *
  * Nenhum método fala com o provedor, nenhum altera o pedido, o estoque ou o
  * cupom. O que existe é o registro financeiro fiel ao que foi contratado:
  * a cobrança nasce de um pedido e de um retrato imutável, cada tentativa tem
- * chave de idempotência e o histórico só cresce. A ligação com gateway,
- * webhooks e ciclo do pedido entra nas Etapas 03/04/05.
+ * chave de idempotência e o histórico só cresce.
  *
- * Toda escrita acontece numa transação com a cobrança travada (`FOR UPDATE`),
- * e as transições passam pela matriz de `PaymentState`. Repetir uma chamada
- * idempotente devolve o registro existente sem gravar nova operação.
+ * Toda escrita acontece numa transação com a linha do pedido travada antes da
+ * cobrança e da tentativa (pedido → cobrança → tentativa). A ordem fixa evita
+ * inversão de bloqueios e faz duas operações do mesmo pedido esperarem uma à
+ * outra: a segunda já enxerga o que a primeira gravou. Uma cobrança nova só
+ * nasce quando o pedido ainda aguarda pagamento e nenhuma cobrança anterior
+ * está pendente, processando, incerta, aprovada ou reembolsada.
  */
 final class PaymentService
 {
     public const NO_ORDER = 'Pedido não encontrado.';
+
+    public const ORDER_NOT_PAYABLE = 'Este pedido não está aguardando pagamento e não aceita nova cobrança.';
 
     public const INVALID_METHOD = 'Escolha Pix ou cartão de crédito.';
 
@@ -36,9 +42,17 @@ final class PaymentService
 
     public const INVALID_KEY = 'A chave de idempotência é obrigatória e deve ter de 8 a 120 caracteres.';
 
+    public const INVALID_EXTERNAL_ID = 'Informe o identificador externo da operação.';
+
+    public const EXTERNAL_ID_IN_USE = 'Este identificador externo já está vinculado a outra cobrança.';
+
+    public const EXTERNAL_ID_CONFLICT = 'Esta cobrança já está vinculada a outro identificador externo.';
+
     public const IDEMPOTENCY_REUSED = 'Esta chave de idempotência já foi usada com outros dados.';
 
     public const APPROVED_EXISTS = 'Este pedido já tem uma cobrança aprovada.';
+
+    public const CHARGE_EXISTS = 'Este pedido já tem uma cobrança em andamento.';
 
     public const VALUE_DIVERGES = 'O valor contratado não corresponde ao total do pedido.';
 
@@ -46,13 +60,19 @@ final class PaymentService
 
     public const CURRENCY_DIVERGES = 'A moeda informada pelo provedor não corresponde à da cobrança.';
 
+    public const INVALID_AMOUNT = 'Informe o valor inteiro, em centavos, e maior que zero.';
+
+    public const INVALID_CURRENCY = 'Informe a moeda com três letras, como BRL.';
+
+    public const INVALID_METADATA = 'Os dados de apoio da operação têm formato inválido.';
+
     public const DUPLICATE_CHARGE = 'Já existe outra cobrança aprovada para este pedido.';
 
     public const CHARGE_CLOSED = 'Esta cobrança não está mais aberta para esta operação.';
 
-    public const INVALID_TRANSITION = 'Esta mudança de situação não é válida.';
+    public const CHARGE_EXPIRED = 'Esta cobrança está vencida e não aceita nova tentativa.';
 
-    public const INVALID_EXTERNAL_ID = 'Informe o identificador externo da operação.';
+    public const INVALID_TRANSITION = 'Esta mudança de situação não é válida.';
 
     public const UNCERTAIN = 'O resultado da tentativa anterior é incerto. Resolva a cobrança antes de tentar de novo.';
 
@@ -68,6 +88,8 @@ final class PaymentService
 
     private const ORIGINS = ['gateway', 'loja', 'sistema', 'cliente'];
 
+    private const PAYABLE = 'aguardando_pagamento';
+
     private readonly PaymentRepository $payments;
 
     public function __construct(private readonly PDO $pdo)
@@ -78,11 +100,12 @@ final class PaymentService
     /**
      * Abre a cobrança e a primeira tentativa.
      *
-     * O total do retrato tem de ser exatamente o total do pedido. Como o
-     * checkout ainda não aplica desconto por modalidade, um Pix com desconto
-     * sobre um pedido que só tem o cupom é recusado aqui — é a garantia de que
-     * a loja nunca cobre valor diferente do contratado. A Etapa 03 passa a
-     * gravar o total já com o desconto escolhido.
+     * O pedido é travado primeiro. Só entra cobrança nova quando ele ainda
+     * aguarda pagamento e não existe cobrança pendente, processando, incerta,
+     * aprovada ou reembolsada. O total do retrato tem de ser exatamente o
+     * total do pedido; como o checkout ainda não aplica desconto por
+     * modalidade, um Pix com desconto sobre um pedido que só tem o cupom é
+     * recusado aqui.
      *
      * @param array<string, mixed> $dados order_number, method, installments, idempotency_key
      *
@@ -90,10 +113,10 @@ final class PaymentService
      */
     public function open(array $dados): array
     {
-        $numero = trim((string) ($dados['order_number'] ?? ''));
-        $modalidade = strtolower(trim((string) ($dados['method'] ?? '')));
+        $numero = is_string($dados['order_number'] ?? null) ? trim($dados['order_number']) : '';
+        $modalidade = is_string($dados['method'] ?? null) ? strtolower(trim($dados['method'])) : '';
         $parcelas = filter_var($dados['installments'] ?? 1, FILTER_VALIDATE_INT);
-        $chave = trim((string) ($dados['idempotency_key'] ?? ''));
+        $chave = is_string($dados['idempotency_key'] ?? null) ? trim($dados['idempotency_key']) : '';
 
         if ($numero === '') {
             return ['error' => self::NO_ORDER];
@@ -113,102 +136,106 @@ final class PaymentService
 
         try {
             return $this->locked(function () use ($numero, $modalidade, $parcelas, $chave): array {
-            $pedido = $this->payments->findOrderByNumber($numero, true);
+                $pedido = $this->payments->findOrderByNumber($numero, true);
 
-            if ($pedido === null) {
-                return ['error' => self::NO_ORDER];
-            }
+                if ($pedido === null) {
+                    return ['error' => self::NO_ORDER];
+                }
 
-            $existente = $this->payments->findAttemptByKey($chave, true);
+                $existente = $this->payments->findAttemptByKey($chave, true);
 
-            if ($existente !== null) {
-                return $this->replay($existente, $numero, $modalidade, $parcelas);
-            }
+                if ($existente !== null) {
+                    return $this->replay($existente, $numero, $modalidade, $parcelas);
+                }
 
-            $termos = CommercialTerms::forRequest($this->pdo);
+                if ((string) $pedido['status'] !== self::PAYABLE) {
+                    return ['error' => self::ORDER_NOT_PAYABLE];
+                }
 
-            if ($modalidade === 'pix' && !$termos->pixEnabled) {
-                return ['error' => 'O Pix está desligado na loja.'];
-            }
+                $termos = CommercialTerms::forRequest($this->pdo);
 
-            if ($modalidade === 'card' && !$termos->cardEnabled) {
-                return ['error' => 'O cartão de crédito está desligado na loja.'];
-            }
+                if ($modalidade === 'pix' && !$termos->pixEnabled) {
+                    return ['error' => 'O Pix está desligado na loja.'];
+                }
 
-            $aprovada = $this->payments->approvedChargeForOrder((int) $pedido['id'], true);
+                if ($modalidade === 'card' && !$termos->cardEnabled) {
+                    return ['error' => 'O cartão de crédito está desligado na loja.'];
+                }
 
-            if ($aprovada !== null) {
-                return ['error' => self::APPROVED_EXISTS];
-            }
+                $aprovada = $this->payments->approvedChargeForOrder((int) $pedido['id'], true);
 
-            $incerta = $this->payments->uncertainChargeForOrder((int) $pedido['id'], true);
+                if ($aprovada !== null) {
+                    return ['error' => self::APPROVED_EXISTS];
+                }
 
-            if ($incerta !== null) {
-                return ['error' => self::UNCERTAIN];
-            }
+                $aberta = $this->payments->openChargeForOrder((int) $pedido['id'], true);
 
-            $retrato = PaymentSnapshot::build($pedido, $termos, $modalidade, $parcelas);
-            $total = (int) $retrato['total_cents'];
+                if ($aberta !== null) {
+                    return ['error' => (string) $aberta['status'] === 'incerto' ? self::UNCERTAIN : self::CHARGE_EXISTS];
+                }
 
-            if ($total <= 0 || $total > self::MAX_CHARGE_CENTS) {
-                return ['error' => self::VALUE_DIVERGES];
-            }
+                $retrato = PaymentSnapshot::build($pedido, $termos, $modalidade, $parcelas);
+                $total = (int) $retrato['total_cents'];
 
-            if ($total !== (int) $pedido['total_cents']) {
-                return ['error' => self::VALUE_DIVERGES];
-            }
+                if ($total <= 0 || $total > self::MAX_CHARGE_CENTS) {
+                    return ['error' => self::VALUE_DIVERGES];
+                }
 
-            $erroParcelas = $this->validateInstallments($termos, $modalidade, $parcelas, $total);
+                if ($total !== (int) $pedido['total_cents']) {
+                    return ['error' => self::VALUE_DIVERGES];
+                }
 
-            if ($erroParcelas !== null) {
-                return ['error' => $erroParcelas];
-            }
+                $erroParcelas = $this->validateInstallments($termos, $modalidade, $parcelas, $total);
 
-            $vence = $modalidade === 'pix'
-                ? gmdate('Y-m-d H:i:s', time() + ($termos->pixExpiresMinutes * 60))
-                : null;
+                if ($erroParcelas !== null) {
+                    return ['error' => $erroParcelas];
+                }
 
-            $cobrancaId = $this->payments->insertCharge([
-                'order_id' => (int) $pedido['id'],
-                'provider' => $termos->provider,
-                'method' => $modalidade,
-                'status' => 'pendente',
-                'amount_cents' => $total,
-                'currency' => $termos->currency,
-                'installments' => $parcelas,
-                'external_id' => null,
-                'expires_at' => $vence,
-                'paid_at' => null,
-                'commercial_snapshot' => $retrato,
-            ]);
+                $vence = $modalidade === 'pix'
+                    ? gmdate('Y-m-d H:i:s', time() + ($termos->pixExpiresMinutes * 60))
+                    : null;
 
-            $tentativaId = $this->payments->insertAttempt([
-                'payment_id' => $cobrancaId,
-                'provider' => $termos->provider,
-                'method' => $modalidade,
-                'status' => 'pendente',
-                'amount_cents' => $total,
-                'installments' => $parcelas,
-                'idempotency_key' => $chave,
-            ]);
+                $cobrancaId = $this->payments->insertCharge([
+                    'order_id' => (int) $pedido['id'],
+                    'provider' => $termos->provider,
+                    'method' => $modalidade,
+                    'status' => 'pendente',
+                    'amount_cents' => $total,
+                    'currency' => $termos->currency,
+                    'installments' => $parcelas,
+                    'external_id' => null,
+                    'expires_at' => $vence,
+                    'paid_at' => null,
+                    'commercial_snapshot' => $retrato,
+                ]);
 
-            $this->payments->insertTransaction([
-                'payment_id' => $cobrancaId,
-                'attempt_id' => $tentativaId,
-                'type' => 'cobranca.criada',
-                'from_status' => null,
-                'to_status' => 'pendente',
-                'amount_cents' => $total,
-                'currency' => $termos->currency,
-                'origin' => 'sistema',
-                'note' => 'Cobrança criada para o pedido ' . $numero,
-            ]);
+                $tentativaId = $this->payments->insertAttempt([
+                    'payment_id' => $cobrancaId,
+                    'provider' => $termos->provider,
+                    'method' => $modalidade,
+                    'status' => 'pendente',
+                    'amount_cents' => $total,
+                    'installments' => $parcelas,
+                    'idempotency_key' => $chave,
+                ]);
 
-            return [
-                'charge' => $this->payments->findCharge($cobrancaId),
-                'attempt' => $this->payments->findAttempt($tentativaId),
-                'replayed' => false,
-            ];
+                $this->payments->insertTransaction([
+                    'payment_id' => $cobrancaId,
+                    'attempt_id' => $tentativaId,
+                    'type' => 'cobranca.criada',
+                    'from_status' => null,
+                    'to_status' => 'pendente',
+                    'amount_cents' => $total,
+                    'currency' => $termos->currency,
+                    'origin' => 'sistema',
+                    'note' => 'Cobrança criada para o pedido ' . $numero,
+                ]);
+
+                return [
+                    'charge' => $this->payments->findCharge($cobrancaId),
+                    'attempt' => $this->payments->findAttempt($tentativaId),
+                    'replayed' => false,
+                ];
             });
         } catch (PDOException $erro) {
             if (!$this->isDuplicate($erro)) {
@@ -226,10 +253,12 @@ final class PaymentService
     /**
      * Nova tentativa sobre uma cobrança ainda aberta.
      *
-     * Cobrança com resultado incerto ou tentativa aberta não aceitam outra:
-     * repetir poderia cobrar duas vezes o mesmo pedido.
+     * O pedido precisa continuar aguardando pagamento, a cobrança não pode
+     * estar vencida nem ter resultado incerto, e nenhuma outra cobrança do
+     * pedido pode estar em andamento ou aprovada. Repetir a mesma chave
+     * devolve a tentativa existente.
      *
-     * @param array<string, mixed> $dados
+     * @param array<string, mixed> $dados result
      *
      * @return array<string, mixed>
      */
@@ -241,7 +270,20 @@ final class PaymentService
             return ['error' => self::INVALID_KEY];
         }
 
-        return $this->locked(function () use ($chargeId, $chave, $dados): array {
+        try {
+            $resultado = PaymentMetadata::result($dados['result'] ?? null);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
+        }
+
+        $cobrancaLida = $this->payments->findCharge($chargeId);
+
+        if ($cobrancaLida === null) {
+            return ['error' => self::CHARGE_NOT_FOUND];
+        }
+
+        return $this->locked(function () use ($chargeId, $chave, $resultado, $cobrancaLida): array {
+            $pedido = $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
             $cobranca = $this->payments->findCharge($chargeId, true);
 
             if ($cobranca === null) {
@@ -256,12 +298,28 @@ final class PaymentService
                     : ['error' => self::IDEMPOTENCY_REUSED];
             }
 
+            if ($pedido === null || (string) $pedido['status'] !== self::PAYABLE) {
+                return ['error' => self::ORDER_NOT_PAYABLE];
+            }
+
             if ((string) $cobranca['status'] === 'incerto') {
                 return ['error' => self::UNCERTAIN];
             }
 
             if (!in_array((string) $cobranca['status'], ['pendente', 'processando'], true)) {
                 return ['error' => self::CHARGE_CLOSED];
+            }
+
+            if ($this->expired($cobranca)) {
+                return ['error' => self::CHARGE_EXPIRED];
+            }
+
+            if ($this->payments->approvedChargeForOrder((int) $cobranca['order_id'], true) !== null) {
+                return ['error' => self::APPROVED_EXISTS];
+            }
+
+            if ($this->payments->uncertainChargeForOrder((int) $cobranca['order_id'], true) !== null) {
+                return ['error' => self::UNCERTAIN];
             }
 
             if ($this->payments->openAttemptForCharge($chargeId, true) !== null) {
@@ -276,7 +334,7 @@ final class PaymentService
                 'amount_cents' => (int) $cobranca['amount_cents'],
                 'installments' => (int) $cobranca['installments'],
                 'idempotency_key' => $chave,
-                'result' => $dados['result'] ?? null,
+                'result' => $resultado,
             ]);
 
             $this->payments->insertTransaction([
@@ -295,38 +353,139 @@ final class PaymentService
     }
 
     /**
-     * Recusa de uma tentativa. O pedido não é cancelado e a cobrança continua
-     * pendente — salvo quando a recusa resolve um resultado incerto, que aí
-     * fecha a cobrança como recusada para não repetir a cobrança duvidosa.
+     * Início explícito do processamento de uma cobrança aberta.
      *
-     * @param array<string, mixed> $dados
+     * A transição é atômica com a tentativa aberta e com o histórico. Repetir
+     * quando a cobrança já está processando devolve o mesmo estado sem gravar
+     * outro evento.
+     *
+     * @param array<string, mixed> $dados note, actor, origin
      *
      * @return array<string, mixed>
      */
-    public function declineAttempt(int $attemptId, array $dados = []): array
+    public function startProcessing(int $chargeId, array $dados = []): array
     {
-        return $this->locked(function () use ($attemptId, $dados): array {
-            $tentativa = $this->payments->findAttempt($attemptId);
+        try {
+            $nota = PaymentMetadata::text($dados['note'] ?? null);
+            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
+        }
 
-            if ($tentativa === null) {
-                return ['error' => self::ATTEMPT_NOT_FOUND];
-            }
+        $cobrancaLida = $this->payments->findCharge($chargeId);
 
-            $cobranca = $this->payments->findCharge((int) $tentativa['payment_id'], true);
+        if ($cobrancaLida === null) {
+            return ['error' => self::CHARGE_NOT_FOUND];
+        }
+
+        return $this->locked(function () use ($chargeId, $dados, $nota, $autor, $cobrancaLida): array {
+            $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
+            $cobranca = $this->payments->findCharge($chargeId, true);
 
             if ($cobranca === null) {
                 return ['error' => self::CHARGE_NOT_FOUND];
             }
 
+            $de = (string) $cobranca['status'];
+
+            if ($de === 'processando') {
+                return [
+                    'charge' => $cobranca,
+                    'attempt' => $this->payments->openAttemptForCharge($chargeId),
+                    'replayed' => true,
+                ];
+            }
+
+            if (!PaymentState::chargeCan($de, 'processando')) {
+                return ['error' => self::INVALID_TRANSITION];
+            }
+
+            $this->payments->updateCharge($chargeId, ['status' => 'processando']);
+
+            $tentativa = $this->payments->openAttemptForCharge($chargeId, true);
+
+            if ($tentativa !== null && PaymentState::attemptCan((string) $tentativa['status'], 'processando')) {
+                $this->payments->updateAttempt((int) $tentativa['id'], ['status' => 'processando']);
+            }
+
+            $this->payments->insertTransaction([
+                'payment_id' => $chargeId,
+                'attempt_id' => $tentativa === null ? null : (int) $tentativa['id'],
+                'type' => 'cobranca.processando',
+                'from_status' => $de,
+                'to_status' => 'processando',
+                'amount_cents' => (int) $cobranca['amount_cents'],
+                'currency' => (string) $cobranca['currency'],
+                'origin' => $this->origin($dados, 'sistema'),
+                'actor' => $autor,
+                'note' => $nota,
+            ]);
+
+            return [
+                'charge' => $this->payments->findCharge($chargeId),
+                'attempt' => $tentativa === null ? null : $this->payments->findAttempt((int) $tentativa['id']),
+                'replayed' => false,
+            ];
+        });
+    }
+
+    /**
+     * Recusa de uma tentativa. O pedido não é cancelado e a cobrança continua
+     * pendente — salvo quando a recusa resolve um resultado incerto, que aí
+     * fecha a cobrança como recusada para não repetir a cobrança duvidosa.
+     *
+     * @param array<string, mixed> $dados note, error_code, error_message, origin
+     *
+     * @return array<string, mixed>
+     */
+    public function declineAttempt(int $attemptId, array $dados = []): array
+    {
+        try {
+            $motivo = PaymentMetadata::text($dados['note'] ?? $dados['error_message'] ?? null);
+            $codigo = PaymentMetadata::text($dados['error_code'] ?? null, 60);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
+        }
+
+        $tentativaLida = $this->payments->findAttempt($attemptId);
+
+        if ($tentativaLida === null) {
+            return ['error' => self::ATTEMPT_NOT_FOUND];
+        }
+
+        $cobrancaLida = $this->payments->findCharge((int) $tentativaLida['payment_id']);
+
+        if ($cobrancaLida === null) {
+            return ['error' => self::CHARGE_NOT_FOUND];
+        }
+
+        return $this->locked(function () use ($attemptId, $dados, $motivo, $codigo, $cobrancaLida): array {
+            $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
+            $cobranca = $this->payments->findCharge((int) $cobrancaLida['id'], true);
             $tentativa = $this->payments->findAttempt($attemptId, true);
+
+            if ($cobranca === null) {
+                return ['error' => self::CHARGE_NOT_FOUND];
+            }
+
+            if ($tentativa === null) {
+                return ['error' => self::ATTEMPT_NOT_FOUND];
+            }
+
+            if ((string) $tentativa['status'] === 'recusada') {
+                return [
+                    'attempt' => $tentativa,
+                    'charge' => $cobranca,
+                    'charge_status' => (string) $cobranca['status'],
+                    'replayed' => true,
+                ];
+            }
 
             if (!PaymentState::attemptCan((string) $tentativa['status'], 'recusada')) {
                 return ['error' => self::INVALID_TRANSITION];
             }
 
-            $motivo = $this->note($dados);
             $de = (string) $tentativa['status'];
-
             $cobrancaDe = (string) $cobranca['status'];
             $cobrancaPara = $cobrancaDe;
 
@@ -340,7 +499,7 @@ final class PaymentService
 
             $this->payments->updateAttempt($attemptId, [
                 'status' => 'recusada',
-                'error_code' => $this->short((string) ($dados['error_code'] ?? ''), 60),
+                'error_code' => $codigo,
                 'error_message' => $motivo,
             ]);
 
@@ -370,28 +529,49 @@ final class PaymentService
 
     /**
      * Resultado incerto de uma tentativa: bloqueia novas tentativas até que a
-     * cobrança seja aprovada, recusada, expirada ou cancelada.
+     * cobrança seja aprovada ou recusada de forma comprovada.
      *
-     * @param array<string, mixed> $dados
+     * @param array<string, mixed> $dados note, error_code, origin
      *
      * @return array<string, mixed>
      */
     public function markUncertain(int $attemptId, array $dados = []): array
     {
-        return $this->locked(function () use ($attemptId, $dados): array {
-            $tentativa = $this->payments->findAttempt($attemptId);
+        try {
+            $motivo = PaymentMetadata::text($dados['note'] ?? $dados['error_message'] ?? null);
+            $codigo = PaymentMetadata::text($dados['error_code'] ?? null, 60);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
+        }
 
-            if ($tentativa === null) {
-                return ['error' => self::ATTEMPT_NOT_FOUND];
-            }
+        $tentativaLida = $this->payments->findAttempt($attemptId);
 
-            $cobranca = $this->payments->findCharge((int) $tentativa['payment_id'], true);
+        if ($tentativaLida === null) {
+            return ['error' => self::ATTEMPT_NOT_FOUND];
+        }
+
+        $cobrancaLida = $this->payments->findCharge((int) $tentativaLida['payment_id']);
+
+        if ($cobrancaLida === null) {
+            return ['error' => self::CHARGE_NOT_FOUND];
+        }
+
+        return $this->locked(function () use ($attemptId, $dados, $motivo, $codigo, $cobrancaLida): array {
+            $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
+            $cobranca = $this->payments->findCharge((int) $cobrancaLida['id'], true);
+            $tentativa = $this->payments->findAttempt($attemptId, true);
 
             if ($cobranca === null) {
                 return ['error' => self::CHARGE_NOT_FOUND];
             }
 
-            $tentativa = $this->payments->findAttempt($attemptId, true);
+            if ($tentativa === null) {
+                return ['error' => self::ATTEMPT_NOT_FOUND];
+            }
+
+            if ((string) $tentativa['status'] === 'incerta' && (string) $cobranca['status'] === 'incerto') {
+                return ['charge' => $cobranca, 'attempt' => $tentativa, 'replayed' => true];
+            }
 
             if (!PaymentState::attemptCan((string) $tentativa['status'], 'incerta')) {
                 return ['error' => self::INVALID_TRANSITION];
@@ -403,11 +583,9 @@ final class PaymentService
                 return ['error' => self::INVALID_TRANSITION];
             }
 
-            $motivo = $this->note($dados);
-
             $this->payments->updateAttempt($attemptId, [
                 'status' => 'incerta',
-                'error_code' => $this->short((string) ($dados['error_code'] ?? ''), 60),
+                'error_code' => $codigo,
                 'error_message' => $motivo,
             ]);
             $this->payments->updateCharge((int) $cobranca['id'], ['status' => 'incerto']);
@@ -434,9 +612,15 @@ final class PaymentService
     /**
      * Aprovação da cobrança.
      *
-     * Não confirma o pedido, não devolve estoque e não consome cupom. Valor ou
-     * moeda divergentes, cobrança duplicada e aprovação de cobrança já fechada
-     * viram inconsistência para conciliação, sem alterar a cobrança.
+     * Exige identificador externo, valor inteiro positivo e moeda válida em
+     * toda chamada, inclusive na repetição: os dados são conferidos antes de
+     * qualquer sucesso idempotente. Valor ou moeda divergentes, identificador
+     * já vinculado a outra cobrança, identificador diferente numa cobrança
+     * aprovada, aprovação fora de hora e pagamento duplicado viram
+     * inconsistência para conciliação.
+     *
+     * Não confirma o pedido, não devolve estoque e não consome cupom. O
+     * identificador externo já gravado nunca é sobrescrito.
      *
      * @param array<string, mixed> $dados external_id, amount_cents, currency, origin, note, actor
      *
@@ -444,34 +628,107 @@ final class PaymentService
      */
     public function approve(int $chargeId, array $dados = []): array
     {
-        $externo = trim((string) ($dados['external_id'] ?? ''));
-
-        if ($externo === '' || mb_strlen($externo) > 120) {
+        try {
+            $externo = PaymentMetadata::externalId($dados['external_id'] ?? null);
+        } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_EXTERNAL_ID];
         }
 
-        return $this->locked(function () use ($chargeId, $dados, $externo): array {
+        if ($externo === null) {
+            return ['error' => self::INVALID_EXTERNAL_ID];
+        }
+
+        try {
+            $valor = PaymentMetadata::amount($dados['amount_cents'] ?? null);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_AMOUNT];
+        }
+
+        if ($valor === null || $valor > self::MAX_CHARGE_CENTS) {
+            return ['error' => self::INVALID_AMOUNT];
+        }
+
+        try {
+            $moeda = PaymentMetadata::currency($dados['currency'] ?? null);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_CURRENCY];
+        }
+
+        if ($moeda === null) {
+            return ['error' => self::INVALID_CURRENCY];
+        }
+
+        try {
+            $nota = PaymentMetadata::text($dados['note'] ?? null);
+            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
+        }
+
+        $cobrancaLida = $this->payments->findCharge($chargeId);
+
+        if ($cobrancaLida === null) {
+            return ['error' => self::CHARGE_NOT_FOUND];
+        }
+
+        return $this->locked(function () use (
+            $chargeId,
+            $dados,
+            $externo,
+            $valor,
+            $moeda,
+            $nota,
+            $autor,
+            $cobrancaLida
+        ): array {
+            $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
             $cobranca = $this->payments->findCharge($chargeId, true);
 
             if ($cobranca === null) {
                 return ['error' => self::CHARGE_NOT_FOUND];
             }
 
-            if ((string) $cobranca['status'] === 'aprovado') {
-                if ((string) $cobranca['external_id'] === $externo) {
-                    return ['charge' => $cobranca, 'replayed' => true];
-                }
-
-                return ['error' => self::DUPLICATE_CHARGE];
-            }
-
-            $divergencia = $this->paymentDivergence($cobranca, $dados, $externo);
+            $divergencia = $this->paymentDivergence($cobranca, $valor, $moeda, $externo);
 
             if ($divergencia !== null) {
                 return $divergencia;
             }
 
+            $vinculado = $cobranca['external_id'] === null ? null : (string) $cobranca['external_id'];
+
+            if ($vinculado !== null && $vinculado !== $externo) {
+                $this->inconsistency(
+                    $cobranca,
+                    'identificador_divergente',
+                    $externo,
+                    $valor,
+                    $moeda,
+                    ['expected_external_id' => $vinculado, 'received_external_id' => $externo]
+                );
+
+                return ['error' => self::EXTERNAL_ID_CONFLICT, 'inconsistency' => true];
+            }
+
+            $outra = $this->payments->findChargeByExternalId((string) $cobranca['provider'], $externo, true);
+
+            if ($outra !== null && (int) $outra['id'] !== $chargeId) {
+                $this->inconsistency(
+                    $cobranca,
+                    'identificador_em_outra_cobranca',
+                    $externo,
+                    $valor,
+                    $moeda,
+                    ['other_payment_id' => (int) $outra['id']]
+                );
+
+                return ['error' => self::EXTERNAL_ID_IN_USE, 'inconsistency' => true];
+            }
+
             $de = (string) $cobranca['status'];
+
+            if ($de === 'aprovado' && $vinculado === $externo) {
+                return ['charge' => $cobranca, 'replayed' => true];
+            }
 
             if (!PaymentState::chargeCan($de, 'aprovado')) {
                 $this->payments->insertInconsistency([
@@ -480,8 +737,8 @@ final class PaymentService
                     'order_id' => (int) $cobranca['order_id'],
                     'payment_id' => $chargeId,
                     'external_id' => $externo,
-                    'amount_cents' => (int) $cobranca['amount_cents'],
-                    'currency' => (string) $cobranca['currency'],
+                    'amount_cents' => $valor,
+                    'currency' => $moeda,
                     'details' => ['charge_status' => $de],
                 ]);
 
@@ -497,20 +754,25 @@ final class PaymentService
                     'order_id' => (int) $cobranca['order_id'],
                     'payment_id' => $chargeId,
                     'external_id' => $externo,
-                    'amount_cents' => (int) $cobranca['amount_cents'],
-                    'currency' => (string) $cobranca['currency'],
+                    'amount_cents' => $valor,
+                    'currency' => $moeda,
                     'details' => ['approved_payment_id' => (int) $duplicada['id']],
                 ]);
 
                 return ['error' => self::DUPLICATE_CHARGE, 'inconsistency' => true];
             }
 
-            $this->payments->updateCharge($chargeId, [
+            $dadosCobranca = [
                 'status' => 'aprovado',
-                'external_id' => $externo,
                 'paid_at' => gmdate('Y-m-d H:i:s'),
                 'approved_order_id' => (int) $cobranca['order_id'],
-            ]);
+            ];
+
+            if ($vinculado === null) {
+                $dadosCobranca['external_id'] = $externo;
+            }
+
+            $this->payments->updateCharge($chargeId, $dadosCobranca);
 
             $tentativa = $this->payments->openAttemptForCharge($chargeId, true);
 
@@ -524,12 +786,12 @@ final class PaymentService
                 'type' => 'cobranca.aprovada',
                 'from_status' => $de,
                 'to_status' => 'aprovado',
-                'amount_cents' => (int) $cobranca['amount_cents'],
-                'currency' => (string) $cobranca['currency'],
+                'amount_cents' => $valor,
+                'currency' => $moeda,
                 'origin' => $this->origin($dados),
                 'external_id' => $externo,
-                'actor' => $this->short((string) ($dados['actor'] ?? ''), 80),
-                'note' => $this->note($dados),
+                'actor' => $autor,
+                'note' => $nota,
             ]);
 
             $pedido = $this->payments->findOrderById((int) $cobranca['order_id']);
@@ -542,8 +804,8 @@ final class PaymentService
                     'order_id' => (int) $cobranca['order_id'],
                     'payment_id' => $chargeId,
                     'external_id' => $externo,
-                    'amount_cents' => (int) $cobranca['amount_cents'],
-                    'currency' => (string) $cobranca['currency'],
+                    'amount_cents' => $valor,
+                    'currency' => $moeda,
                     'details' => ['order_status' => 'cancelado'],
                 ]);
 
@@ -577,7 +839,8 @@ final class PaymentService
     }
 
     /**
-     * Expiração explícita (o agendamento automático entra na Etapa 04).
+     * Expiração explícita de cobrança ainda pendente ou em processamento.
+     * Cobrança incerta não expira localmente: o dinheiro pode ter entrado.
      *
      * @param array<string, mixed> $dados
      *
@@ -589,7 +852,8 @@ final class PaymentService
     }
 
     /**
-     * Cancelamento local da cobrança, sem tocar no pedido.
+     * Cancelamento local da cobrança, sem tocar no pedido. Cobrança incerta
+     * não é cancelada por aqui: a resolução exige aprovação ou recusa.
      *
      * @param array<string, mixed> $dados
      *
@@ -611,13 +875,22 @@ final class PaymentService
      */
     public function registerExternalPayment(array $dados): array
     {
-        $provedor = trim((string) ($dados['provider'] ?? ''));
-        $externo = trim((string) ($dados['external_id'] ?? ''));
-        $valor = filter_var($dados['amount_cents'] ?? null, FILTER_VALIDATE_INT);
-        $moeda = strtoupper(trim((string) ($dados['currency'] ?? 'BRL')));
-        $numero = trim((string) ($dados['order_number'] ?? ''));
+        $provedor = is_string($dados['provider'] ?? null) ? trim($dados['provider']) : '';
+        $numero = is_string($dados['order_number'] ?? null) ? trim($dados['order_number']) : '';
 
-        if ($provedor === '' || $externo === '' || $valor === false || $valor < 0) {
+        if ($provedor === '' || mb_strlen($provedor) > 30 || preg_match('/^[A-Za-z0-9_.-]+$/', $provedor) !== 1) {
+            return ['error' => 'Informe um provedor válido.'];
+        }
+
+        try {
+            $externo = PaymentMetadata::externalId($dados['external_id'] ?? null);
+            $valor = PaymentMetadata::amount($dados['amount_cents'] ?? null, true);
+            $moeda = PaymentMetadata::currency($dados['currency'] ?? null) ?? 'BRL';
+        } catch (InvalidArgumentException) {
+            return ['error' => 'Informe provedor, identificador externo e valor do pagamento.'];
+        }
+
+        if ($externo === null || $valor === null) {
             return ['error' => 'Informe provedor, identificador externo e valor do pagamento.'];
         }
 
@@ -659,7 +932,7 @@ final class PaymentService
                 return ['inconsistency' => $id, 'charge' => $cobranca];
             }
 
-            if (in_array((string) $cobranca['status'], ['cancelado', 'expirado', 'recusado'], true)) {
+            if (in_array((string) $cobranca['status'], ['cancelado', 'expirado', 'recusado', 'reembolsado'], true)) {
                 $id = $this->inconsistency(
                     $cobranca,
                     'pagamento_apos_' . (string) $cobranca['status'],
@@ -713,45 +986,48 @@ final class PaymentService
         ];
     }
 
+    private function expired(array $cobranca): bool
+    {
+        if ($cobranca['expires_at'] === null || $cobranca['expires_at'] === '') {
+            return false;
+        }
+
+        $limite = strtotime((string) $cobranca['expires_at'] . ' UTC');
+
+        return $limite !== false && $limite <= time();
+    }
+
     /**
-     * @param array<string, mixed> $dados
+     * @param array<string, mixed> $cobranca
      *
      * @return array<string, mixed>|null
      */
-    private function paymentDivergence(array $cobranca, array $dados, string $externo): ?array
+    private function paymentDivergence(array $cobranca, int $valor, string $moeda, string $externo): ?array
     {
-        if (array_key_exists('amount_cents', $dados) && $dados['amount_cents'] !== null) {
-            $valor = filter_var($dados['amount_cents'], FILTER_VALIDATE_INT);
+        if ($valor !== (int) $cobranca['amount_cents']) {
+            $this->inconsistency(
+                $cobranca,
+                'valor_divergente',
+                $externo,
+                $valor,
+                $moeda,
+                ['expected_cents' => (int) $cobranca['amount_cents'], 'received_cents' => $valor]
+            );
 
-            if ($valor === false || $valor !== (int) $cobranca['amount_cents']) {
-                $id = $this->inconsistency(
-                    $cobranca,
-                    'valor_divergente',
-                    $externo,
-                    $valor === false ? null : $valor,
-                    (string) $cobranca['currency'],
-                    ['expected_cents' => (int) $cobranca['amount_cents'], 'received_cents' => $valor]
-                );
-
-                return ['error' => self::AMOUNT_DIVERGES, 'inconsistency' => $id ?? true];
-            }
+            return ['error' => self::AMOUNT_DIVERGES, 'inconsistency' => true];
         }
 
-        if (array_key_exists('currency', $dados) && $dados['currency'] !== null) {
-            $moeda = strtoupper(trim((string) $dados['currency']));
+        if ($moeda !== (string) $cobranca['currency']) {
+            $this->inconsistency(
+                $cobranca,
+                'moeda_divergente',
+                $externo,
+                $valor,
+                $moeda,
+                ['expected_currency' => (string) $cobranca['currency'], 'received_currency' => $moeda]
+            );
 
-            if ($moeda !== '' && $moeda !== (string) $cobranca['currency']) {
-                $id = $this->inconsistency(
-                    $cobranca,
-                    'moeda_divergente',
-                    $externo,
-                    (int) $cobranca['amount_cents'],
-                    $moeda,
-                    ['expected_currency' => (string) $cobranca['currency'], 'received_currency' => $moeda]
-                );
-
-                return ['error' => self::CURRENCY_DIVERGES, 'inconsistency' => $id ?? true];
-            }
+            return ['error' => self::CURRENCY_DIVERGES, 'inconsistency' => true];
         }
 
         return null;
@@ -764,7 +1040,32 @@ final class PaymentService
      */
     private function close(int $chargeId, string $to, string $type, array $dados, string $attemptTo): array
     {
-        return $this->locked(function () use ($chargeId, $to, $type, $dados, $attemptTo): array {
+        try {
+            $motivo = PaymentMetadata::text($dados['note'] ?? null);
+            $externo = PaymentMetadata::externalId($dados['external_id'] ?? null);
+            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
+        }
+
+        $cobrancaLida = $this->payments->findCharge($chargeId);
+
+        if ($cobrancaLida === null) {
+            return ['error' => self::CHARGE_NOT_FOUND];
+        }
+
+        return $this->locked(function () use (
+            $chargeId,
+            $to,
+            $type,
+            $dados,
+            $attemptTo,
+            $motivo,
+            $externo,
+            $autor,
+            $cobrancaLida
+        ): array {
+            $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
             $cobranca = $this->payments->findCharge($chargeId, true);
 
             if ($cobranca === null) {
@@ -773,11 +1074,13 @@ final class PaymentService
 
             $de = (string) $cobranca['status'];
 
+            if ($de === $to) {
+                return ['charge' => $cobranca, 'replayed' => true];
+            }
+
             if (!PaymentState::chargeCan($de, $to)) {
                 return ['error' => self::INVALID_TRANSITION];
             }
-
-            $motivo = $this->note($dados);
 
             $this->payments->updateCharge($chargeId, ['status' => $to]);
 
@@ -796,8 +1099,8 @@ final class PaymentService
                 'amount_cents' => (int) $cobranca['amount_cents'],
                 'currency' => (string) $cobranca['currency'],
                 'origin' => $this->origin($dados, 'sistema'),
-                'external_id' => $this->short((string) ($dados['external_id'] ?? ''), 120),
-                'actor' => $this->short((string) ($dados['actor'] ?? ''), 80),
+                'external_id' => $externo,
+                'actor' => $autor,
                 'note' => $motivo,
             ]);
 
@@ -862,24 +1165,6 @@ final class PaymentService
         $origem = (string) ($dados['origin'] ?? $padrao);
 
         return in_array($origem, self::ORIGINS, true) ? $origem : $padrao;
-    }
-
-    /**
-     * @param array<string, mixed> $dados
-     */
-    private function note(array $dados): ?string
-    {
-        $texto = trim((string) ($dados['note'] ?? ($dados['error_message'] ?? '')));
-        $texto = trim(preg_replace('/\s+/u', ' ', $texto) ?? '');
-
-        return $texto === '' ? null : mb_substr($texto, 0, 255);
-    }
-
-    private function short(string $valor, int $limite): ?string
-    {
-        $texto = trim($valor);
-
-        return $texto === '' ? null : mb_substr($texto, 0, $limite);
     }
 
     /**

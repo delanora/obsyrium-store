@@ -198,6 +198,7 @@ final class PaymentDomainTest extends TestCase
         $aprovacao = $this->cobrancas->approve((int) $cobranca['id'], [
             'external_id' => 'MP-INCERTO-1',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]);
 
         $this->assertArrayNotHasKey('error', $aprovacao);
@@ -213,6 +214,7 @@ final class PaymentDomainTest extends TestCase
         $valor = $this->cobrancas->approve((int) $cobranca['id'], [
             'external_id' => 'MP-DIVERGENTE-1',
             'amount_cents' => 19000,
+            'currency' => 'BRL',
         ]);
 
         $this->assertSame(PaymentService::AMOUNT_DIVERGES, $valor['error']);
@@ -241,6 +243,7 @@ final class PaymentDomainTest extends TestCase
         $this->assertArrayNotHasKey('error', $this->cobrancas->approve((int) $primeira['id'], [
             'external_id' => 'MP-APROVADA-1',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]));
 
         $segunda = $this->abrir($numero, 'card', 1, $this->chave('duplicada'));
@@ -251,6 +254,7 @@ final class PaymentDomainTest extends TestCase
         $duplicada = $this->cobrancas->approve($segundaId, [
             'external_id' => 'MP-APROVADA-2',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]);
 
         $this->assertSame(PaymentService::DUPLICATE_CHARGE, $duplicada['error']);
@@ -274,6 +278,7 @@ final class PaymentDomainTest extends TestCase
         $aprovacao = $this->cobrancas->approve((int) $cobranca['id'], [
             'external_id' => 'MP-TARDIA-1',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]);
 
         $this->assertSame(PaymentService::CHARGE_CLOSED, $aprovacao['error']);
@@ -295,6 +300,7 @@ final class PaymentDomainTest extends TestCase
         $aprovacao = $this->cobrancas->approve((int) $cobranca['id'], [
             'external_id' => 'MP-OK-1',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]);
 
         $this->assertArrayNotHasKey('error', $aprovacao);
@@ -311,8 +317,8 @@ final class PaymentDomainTest extends TestCase
         [, $numero] = $this->pedido();
         $cobranca = $this->abrir($numero, 'card')['charge'];
 
-        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-REPETIDA-1', 'amount_cents' => 19800]);
-        $repetida = $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-REPETIDA-1', 'amount_cents' => 19800]);
+        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-REPETIDA-1', 'amount_cents' => 19800, 'currency' => 'BRL']);
+        $repetida = $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-REPETIDA-1', 'amount_cents' => 19800, 'currency' => 'BRL']);
 
         $this->assertTrue($repetida['replayed']);
         $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE type = 'cobranca.aprovada'")->fetchColumn());
@@ -323,7 +329,7 @@ final class PaymentDomainTest extends TestCase
     {
         [$orderId, $numero] = $this->pedido();
         $cobranca = $this->abrir($numero, 'card')['charge'];
-        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-REEMBOLSO-1', 'amount_cents' => 19800]);
+        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-REEMBOLSO-1', 'amount_cents' => 19800, 'currency' => 'BRL']);
 
         $primeiro = $this->reembolsos->request((int) $cobranca['id'], [
             'amount_cents' => 10000,
@@ -359,7 +365,7 @@ final class PaymentDomainTest extends TestCase
 
         $this->assertSame('confirmado', $total['refund']['status']);
         $this->assertSame('reembolsado', $total['charge']['status']);
-        $this->assertNull($total['charge']['approved_order_id']);
+        $this->assertSame($orderId, (int) $total['charge']['approved_order_id']);
         $this->assertSame('aguardando_pagamento', $this->statusDoPedido($orderId));
 
         $tipos = array_map('strval', $this->pdo->query('SELECT type FROM payment_transactions ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
@@ -372,7 +378,7 @@ final class PaymentDomainTest extends TestCase
     {
         [, $numero] = $this->pedido();
         $cobranca = $this->abrir($numero, 'card')['charge'];
-        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-REFUND-LIMITE', 'amount_cents' => 19800]);
+        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-REFUND-LIMITE', 'amount_cents' => 19800, 'currency' => 'BRL']);
 
         $resultado = $this->reembolsos->request((int) $cobranca['id'], [
             'amount_cents' => 19801,
@@ -403,7 +409,7 @@ final class PaymentDomainTest extends TestCase
     {
         [, $numero] = $this->pedido();
         $cobranca = $this->abrir($numero, 'card')['charge'];
-        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-REFUND-IDEM', 'amount_cents' => 19800]);
+        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-REFUND-IDEM', 'amount_cents' => 19800, 'currency' => 'BRL']);
         $chave = $this->chave('idem-reembolso');
 
         $primeiro = $this->reembolsos->request((int) $cobranca['id'], [
@@ -457,7 +463,7 @@ final class PaymentDomainTest extends TestCase
     {
         [, $numero] = $this->pedido();
         $cobranca = $this->abrir($numero, 'card')['charge'];
-        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-FALHA-REFUND', 'amount_cents' => 19800]);
+        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-FALHA-REFUND', 'amount_cents' => 19800, 'currency' => 'BRL']);
         $transacoesAntes = $this->contar('payment_transactions');
 
         $falha = new PaymentRefundService(FailingPdo::forTestDatabase('INSERT INTO payment_transactions'));
@@ -492,6 +498,7 @@ final class PaymentDomainTest extends TestCase
         $aprovacao = $this->cobrancas->approve((int) $cobranca['id'], [
             'external_id' => 'MP-INVALIDA',
             'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]);
 
         $this->assertSame(PaymentService::CHARGE_CLOSED, $aprovacao['error']);
@@ -518,7 +525,7 @@ final class PaymentDomainTest extends TestCase
     {
         [$orderId, $numero] = $this->pedido();
         $cobranca = $this->abrir($numero, 'card')['charge'];
-        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-EXTERNO-1', 'amount_cents' => 19800]);
+        $this->cobrancas->approve((int) $cobranca['id'], ['external_id' => 'MP-EXTERNO-1', 'amount_cents' => 19800, 'currency' => 'BRL']);
 
         $semCobranca = $this->cobrancas->registerExternalPayment([
             'provider' => 'mercadopago',
@@ -606,7 +613,10 @@ final class PaymentDomainTest extends TestCase
         $seis = $this->abrir($numero, 'card', 6, $this->chave('seis'));
         $this->assertArrayNotHasKey('error', $seis);
 
-        $tres = $this->abrir($numero, 'card', 3, $this->chave('tres'));
+        // Uma cobrança aberta bloqueia outra no mesmo pedido; o segundo
+        // cenário usa um pedido novo.
+        [, $outroNumero] = $this->pedido();
+        $tres = $this->abrir($outroNumero, 'card', 3, $this->chave('tres'));
         $this->assertArrayNotHasKey('error', $tres);
     }
 
@@ -640,9 +650,16 @@ final class PaymentDomainTest extends TestCase
      */
     private function pedido(int $quantity = 2): array
     {
-        $usuario = Fixtures::user($this->pdo);
+        $sufixo = bin2hex(random_bytes(4));
+        $usuario = Fixtures::user(
+            $this->pdo,
+            'cliente-' . $sufixo . '@obsyrium.test',
+            true,
+            $this->cpf(),
+            'Cliente ' . $sufixo
+        );
         $endereco = Fixtures::address($this->pdo, $usuario);
-        $variantId = Fixtures::product($this->pdo)['variant_id'];
+        $variantId = Fixtures::product($this->pdo, 10, 9900, true, $sufixo)['variant_id'];
 
         Fixtures::cartItem($this->pdo, $usuario, $variantId, $quantity);
 
@@ -669,6 +686,30 @@ final class PaymentDomainTest extends TestCase
     private function chave(string $sufixo = 'a'): string
     {
         return 'teste-' . $sufixo . '-' . bin2hex(random_bytes(6));
+    }
+
+    private function cpf(): string
+    {
+        $numeros = [];
+
+        for ($i = 0; $i < 9; $i++) {
+            $numeros[] = random_int(0, 9);
+        }
+
+        for ($digito = 0; $digito < 2; $digito++) {
+            $soma = 0;
+            $peso = count($numeros) + 1;
+
+            foreach ($numeros as $numero) {
+                $soma += $numero * $peso;
+                $peso--;
+            }
+
+            $resto = $soma % 11;
+            $numeros[] = $resto < 2 ? 0 : 11 - $resto;
+        }
+
+        return implode('', $numeros);
     }
 
     private function contar(string $tabela): int

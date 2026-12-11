@@ -83,31 +83,58 @@ final class PaymentRefundRepository
     /**
      * Soma comprometida: pendentes, em processamento e confirmados. Um
      * reembolso recusado ou cancelado libera o valor de volta.
+     *
+     * A leitura travada (`FOR UPDATE`) vale nas decisões dentro da transação:
+     * no isolamento repetível do InnoDB, uma leitura comum poderia devolver o
+     * retrato anterior à espera pelo bloqueio da cobrança. A cobrança é
+     * travada antes (ordem pedido → cobrança), então esta soma sempre enxerga
+     * o que a transação anterior acabou de confirmar.
      */
-    public function reservedTotal(int $paymentId): int
+    public function reservedTotal(int $paymentId, bool $lock = false): int
     {
         $consulta = $this->pdo->prepare(
             "SELECT COALESCE(SUM(amount_cents), 0)
                FROM payment_refunds
               WHERE payment_id = :cobranca
                 AND status IN ('pendente', 'processando', 'confirmado')"
+            . ($lock ? ' FOR UPDATE' : '')
         );
         $consulta->execute([':cobranca' => $paymentId]);
 
         return (int) $consulta->fetchColumn();
     }
 
-    public function confirmedTotal(int $paymentId): int
+    public function confirmedTotal(int $paymentId, bool $lock = false): int
     {
         $consulta = $this->pdo->prepare(
             "SELECT COALESCE(SUM(amount_cents), 0)
                FROM payment_refunds
               WHERE payment_id = :cobranca
                 AND status = 'confirmado'"
+            . ($lock ? ' FOR UPDATE' : '')
         );
         $consulta->execute([':cobranca' => $paymentId]);
 
         return (int) $consulta->fetchColumn();
+    }
+
+    /**
+     * Reembolso já vinculado a um identificador externo do provedor.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findByExternalId(string $provider, string $externalId, bool $lock = false): ?array
+    {
+        $consulta = $this->pdo->prepare(
+            'SELECT * FROM payment_refunds
+              WHERE provider = :provedor AND external_id = :externo
+              LIMIT 1' . ($lock ? ' FOR UPDATE' : '')
+        );
+        $consulta->execute([':provedor' => $provider, ':externo' => $externalId]);
+
+        $linha = $consulta->fetch();
+
+        return is_array($linha) ? $linha : null;
     }
 
     /**

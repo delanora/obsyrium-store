@@ -14,8 +14,11 @@ namespace App\Support;
  * antes de gravar, com a linha travada.
  *
  * Regras que a matriz expressa:
- * - `incerto` só sai para aprovação, recusa, expiração ou cancelamento — nunca
- *   volta para `pendente`, porque o resultado anterior pode ter cobrado.
+ * - `incerto` só sai para aprovação ou recusa comprovadas — nunca volta para
+ *   `pendente`, e cancelamento ou expiração apenas local não liberam a
+ *   cobrança, porque o resultado anterior pode ter cobrado. A recusa é a
+ *   confirmação de que o dinheiro não entrou; sem ela, o pedido continua
+ *   bloqueado para novas cobranças até a conciliação.
  * - `aprovado` só vai para `reembolsado` (total). Reembolso parcial mantém a
  *   cobrança aprovada e é somado em `payment_refunds`.
  * - `recusado`, `expirado`, `cancelado` e `reembolsado` são finais.
@@ -47,7 +50,7 @@ final class PaymentState
     public const CHARGE_TRANSITIONS = [
         'pendente' => ['processando', 'aprovado', 'incerto', 'recusado', 'expirado', 'cancelado'],
         'processando' => ['aprovado', 'incerto', 'recusado', 'expirado', 'cancelado'],
-        'incerto' => ['aprovado', 'recusado', 'expirado', 'cancelado'],
+        'incerto' => ['aprovado', 'recusado'],
         'aprovado' => ['reembolsado'],
         'recusado' => [],
         'expirado' => [],
@@ -79,7 +82,7 @@ final class PaymentState
     public const ATTEMPT_TRANSITIONS = [
         'pendente' => ['processando', 'aprovada', 'recusada', 'incerta', 'cancelada', 'expirada'],
         'processando' => ['aprovada', 'recusada', 'incerta', 'cancelada', 'expirada'],
-        'incerta' => ['aprovada', 'recusada', 'cancelada', 'expirada'],
+        'incerta' => ['aprovada', 'recusada'],
         'aprovada' => [],
         'recusada' => [],
         'cancelada' => [],
