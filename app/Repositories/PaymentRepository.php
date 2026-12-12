@@ -207,6 +207,8 @@ final class PaymentRepository
      */
     public function insertAttempt(array $dados): int
     {
+        $codigo = PaymentMetadata::code($dados['error_code'] ?? null);
+
         $consulta = $this->pdo->prepare(
             'INSERT INTO payment_attempts
                 (payment_id, provider, method, status, amount_cents, installments, idempotency_key,
@@ -226,8 +228,8 @@ final class PaymentRepository
             ':chave' => (string) $dados['idempotency_key'],
             ':externo' => PaymentMetadata::externalId($dados['provider_attempt_id'] ?? null),
             ':resultado' => self::json(PaymentMetadata::result($dados['result'] ?? null)),
-            ':codigo' => PaymentMetadata::text($dados['error_code'] ?? null, 60),
-            ':mensagem' => PaymentMetadata::text($dados['error_message'] ?? null),
+            ':codigo' => $codigo,
+            ':mensagem' => PaymentMetadata::messageFromCode($codigo),
         ]);
 
         return (int) $this->pdo->lastInsertId();
@@ -278,6 +280,7 @@ final class PaymentRepository
         return self::row($consulta->fetch());
     }
 
+
     /**
      * @return list<array<string, mixed>>
      */
@@ -326,8 +329,8 @@ final class PaymentRepository
             ':moeda' => PaymentMetadata::currency($dados['currency'] ?? null) ?? 'BRL',
             ':origem' => (string) $dados['origin'],
             ':externo' => PaymentMetadata::externalId($dados['external_id'] ?? null),
-            ':autor' => PaymentMetadata::text($dados['actor'] ?? null, 80),
-            ':nota' => PaymentMetadata::text($dados['note'] ?? null),
+            ':autor' => PaymentMetadata::adminNote($dados['actor'] ?? null, 80),
+            ':nota' => PaymentMetadata::adminNote($dados['note'] ?? null),
         ]);
 
         return (int) $this->pdo->lastInsertId();

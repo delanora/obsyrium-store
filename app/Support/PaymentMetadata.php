@@ -9,15 +9,21 @@ use InvalidArgumentException;
 /**
  * Sanitização dos metadados financeiros.
  *
- * Tudo que vem de fora e vai para `payment_attempts`, `payment_transactions`
- * ou `payment_inconsistencies` passa por aqui. `result` só aceita os campos da
- * lista permitida — payload bruto, PAN, CVV, token, credencial ou qualquer
- * chave desconhecida ficam de fora antes de chegar ao banco. Textos livres são
- * normalizados, cortados no tamanho da coluna e têm sequências de 13 a 19
- * dígitos mascaradas, que é o formato de um número de cartão.
+ * Cada campo tem a sua própria regra: código conhecido, valor em centavos,
+ * moeda, parcelas, quatro últimos dígitos, marca, data ou identificador. Uma
+ * lista de nomes sozinha não bastava — um número de cartão enviado em `last4`
+ * ou em `status` continua sendo um número de cartão. Por isso o valor é
+ * conferido depois do nome, e o que não cabe na regra fica de fora.
+ *
+ * Mensagens vindas do provedor não entram: `reason`, `message` e `detail` só
+ * aceitam código curto. O texto apresentado ao operador é gerado aqui, a
+ * partir do código (`messageFromCode`). Motivo administrativo continua em
+ * campo separado (`adminNote`), com controles removidos, credenciais
+ * apagadas e PAN mascarado.
  *
  * Tipo inesperado (array onde se espera texto, objeto no `result`) vira
- * `InvalidArgumentException`; o serviço traduz em mensagem e nada é gravado.
+ * `InvalidArgumentException`; valor fora da regra é descartado. Nada de PAN,
+ * CVV, token, credencial ou payload bruto chega ao banco.
  */
 final class PaymentMetadata
 {
@@ -28,27 +34,30 @@ final class PaymentMetadata
 
     private const TEXT_MAX = 255;
 
+    private const CODE_MAX = 60;
+
     /**
-     * Campos aceitos no resultado da tentativa. Fora desta lista nada é
-     * guardado, mesmo que o provedor devolva o payload inteiro.
+     * Campo aceito no resultado da tentativa e a regra que o valor precisa
+     * cumprir. Fora desta lista nada é guardado, mesmo que o provedor devolva
+     * o payload inteiro.
      */
     private const RESULT_FIELDS = [
-        'status',
-        'status_detail',
-        'status_code',
-        'code',
-        'reason',
-        'message',
-        'detail',
-        'authorization_code',
-        'brand',
-        'last4',
-        'installments',
-        'amount_cents',
-        'currency',
-        'paid_at',
-        'external_id',
-        'provider_status',
+        'status' => 'code',
+        'status_detail' => 'code',
+        'status_code' => 'code',
+        'code' => 'code',
+        'provider_status' => 'code',
+        'reason' => 'code',
+        'message' => 'code',
+        'detail' => 'code',
+        'authorization_code' => 'identifier',
+        'external_id' => 'identifier',
+        'brand' => 'brand',
+        'last4' => 'last4',
+        'installments' => 'installments',
+        'amount_cents' => 'amount',
+        'currency' => 'currency',
+        'paid_at' => 'datetime',
     ];
 
     /**
@@ -81,9 +90,29 @@ final class PaymentMetadata
         'birth',
     ];
 
+    /** Mensagens internas geradas a partir de código conhecido. */
+    private const MESSAGES = [
+        'approved' => 'Pagamento aprovado.',
+        'accredited' => 'Pagamento aprovado.',
+        'pending' => 'Pagamento pendente no provedor.',
+        'processing' => 'Pagamento em processamento no provedor.',
+        'in_process' => 'Pagamento em análise no provedor.',
+        'antifraud' => 'Pagamento em análise antifraude.',
+        'declined' => 'Pagamento recusado pelo provedor.',
+        'rejected' => 'Pagamento recusado pelo provedor.',
+        'insufficient_funds' => 'Saldo insuficiente no meio de pagamento.',
+        'invalid_card' => 'Dados do cartão recusados pelo provedor.',
+        'expired_card' => 'Cartão vencido.',
+        'timeout' => 'O provedor não respondeu a tempo.',
+        'processing_error' => 'Falha ao processar o pagamento.',
+        'cancelled' => 'Pagamento cancelado.',
+        'canceled' => 'Pagamento cancelado.',
+    ];
+
     /**
      * Identificador externo exato, sem mascaramento: é por ele que o evento
-     * do provedor é reencontrado. Formato restrito evita gravar texto livre.
+     * do provedor é reencontrado. Formato restrito evita gravar texto livre
+     * e sequência longa de dígitos, que é formato de cartão.
      *
      * @throws InvalidArgumentException
      */
@@ -106,11 +135,76 @@ final class PaymentMetadata
         if (
             mb_strlen($texto) > self::MAX_EXTERNAL_ID
             || preg_match('/^[A-Za-z0-9._:@-]+$/', $texto) !== 1
+            || self::looksLikePan($texto)
         ) {
             throw new InvalidArgumentException('Identificador externo inválido.');
         }
 
         return $texto;
+    }
+
+    /**
+     * Código curto do provedor: sem espaços, sem texto livre e sem sequência
+     * com formato de cartão.
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function code(mixed $value, int $max = self::CODE_MAX): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if (!is_string($value)) {
+            throw new InvalidArgumentException('Código inválido.');
+        }
+
+        $texto = trim($value);
+
+        if ($texto === '') {
+            return null;
+        }
+
+        if (
+            mb_strlen($texto) > $max
+            || preg_match('/^[A-Za-z0-9][A-Za-z0-9._:@-]*$/', $texto) !== 1
+            || self::looksLikePan($texto)
+        ) {
+            throw new InvalidArgumentException('Código inválido.');
+        }
+
+        return $texto;
+    }
+
+    /**
+     * Motivo administrativo: texto livre, mas sem controles, sem credenciais
+     * e com PAN mascarado. Fica separado dos metadados externos.
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function adminNote(mixed $value, int $max = self::TEXT_MAX): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if (!is_string($value)) {
+            throw new InvalidArgumentException('Texto inválido.');
+        }
+
+        $texto = self::mask(self::scrub(self::clean($value)));
+
+        return $texto === '' ? null : mb_substr($texto, 0, max(0, $max));
+    }
+
+    /**
+     * Compatibilidade: nota de histórico é sempre administrativa.
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function text(mixed $value, int $max = self::TEXT_MAX): ?string
+    {
+        return self::adminNote($value, $max);
     }
 
     /**
@@ -177,28 +271,8 @@ final class PaymentMetadata
     }
 
     /**
-     * Texto livre de nota, mensagem ou autor, já sem controles, com o PAN
-     * mascarado e cortado no limite da coluna.
-     *
-     * @throws InvalidArgumentException
-     */
-    public static function text(mixed $value, int $max = self::TEXT_MAX): ?string
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        if (!is_string($value)) {
-            throw new InvalidArgumentException('Texto inválido.');
-        }
-
-        $texto = self::mask(self::clean($value));
-
-        return $texto === '' ? null : mb_substr($texto, 0, max(0, $max));
-    }
-
-    /**
-     * Resultado da tentativa filtrado pela lista permitida.
+     * Resultado da tentativa: cada campo permitido passa pela sua regra.
+     * Valor fora da regra é descartado; tipo inesperado é recusado.
      *
      * @throws InvalidArgumentException
      *
@@ -222,24 +296,13 @@ final class PaymentMetadata
             }
 
             $campo = strtolower((string) preg_replace('/[^A-Za-z0-9_]/', '_', $chave));
+            $regra = self::RESULT_FIELDS[$campo] ?? null;
 
-            if (self::sensitive($campo) || !in_array($campo, self::RESULT_FIELDS, true)) {
+            if ($regra === null || self::sensitive($campo) || $item === null) {
                 continue;
             }
 
-            if ($item === null || is_bool($item) || is_int($item) || is_float($item)) {
-                $limpo[$campo] = $item;
-
-                continue;
-            }
-
-            if (is_string($item)) {
-                $limpo[$campo] = self::mask(self::clean($item));
-
-                continue;
-            }
-
-            throw new InvalidArgumentException('Resultado inválido.');
+            $limpo[$campo] = self::resultValue($regra, $item);
         }
 
         return $limpo;
@@ -280,7 +343,7 @@ final class PaymentMetadata
             }
 
             if (is_string($item)) {
-                $limpo[$campo] = mb_substr(self::mask(self::clean($item)), 0, 120);
+                $limpo[$campo] = mb_substr(self::mask(self::scrub(self::clean($item))), 0, 120);
             }
         }
 
@@ -298,6 +361,155 @@ final class PaymentMetadata
         return false;
     }
 
+    /**
+     * Texto interno para exibir ao operador, gerado a partir do código. Nada
+     * do que o provedor escreveu é reaproveitado.
+     */
+    public static function messageFromCode(?string $code): ?string
+    {
+        $chave = strtolower(trim((string) $code));
+
+        if ($chave === '') {
+            return null;
+        }
+
+        return self::MESSAGES[$chave]
+            ?? 'Pagamento não aprovado (código ' . mb_substr($chave, 0, 40) . ').';
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private static function resultValue(string $regra, mixed $item): int|string|null
+    {
+        switch ($regra) {
+            case 'code':
+                if (!is_string($item)) {
+                    throw new InvalidArgumentException('Resultado inválido.');
+                }
+
+                return self::codeOrNull($item, 40);
+
+            case 'identifier':
+                if (!is_string($item)) {
+                    throw new InvalidArgumentException('Resultado inválido.');
+                }
+
+                return self::identifierOrNull($item);
+
+            case 'brand':
+                if (!is_string($item)) {
+                    throw new InvalidArgumentException('Resultado inválido.');
+                }
+
+                $marca = trim($item);
+
+                return preg_match('/^[A-Za-z][A-Za-z ._-]{1,19}$/', $marca) === 1 ? $marca : null;
+
+            case 'last4':
+                if (is_int($item)) {
+                    return $item >= 0 && $item <= 9999
+                        ? str_pad((string) $item, 4, '0', STR_PAD_LEFT)
+                        : null;
+                }
+
+                if (!is_string($item)) {
+                    throw new InvalidArgumentException('Resultado inválido.');
+                }
+
+                $final = trim($item);
+
+                return preg_match('/^\d{4}$/', $final) === 1 ? $final : null;
+
+            case 'installments':
+                if (is_int($item)) {
+                    return $item >= 1 && $item <= 36 ? $item : null;
+                }
+
+                if (!is_string($item)) {
+                    throw new InvalidArgumentException('Resultado inválido.');
+                }
+
+                $parcelas = trim($item);
+
+                return preg_match('/^\d{1,2}$/', $parcelas) === 1 && (int) $parcelas >= 1 && (int) $parcelas <= 36
+                    ? (int) $parcelas
+                    : null;
+
+            case 'amount':
+                if (!is_int($item) && !is_string($item)) {
+                    throw new InvalidArgumentException('Resultado inválido.');
+                }
+
+                return self::amountOrNull($item);
+
+            case 'currency':
+                if (!is_string($item)) {
+                    throw new InvalidArgumentException('Resultado inválido.');
+                }
+
+                return self::currencyOrNull($item);
+
+            case 'datetime':
+                if (!is_string($item)) {
+                    throw new InvalidArgumentException('Resultado inválido.');
+                }
+
+                return self::datetimeOrNull($item);
+        }
+
+        return null;
+    }
+
+    private static function codeOrNull(string $value, int $max): ?string
+    {
+        try {
+            return self::code($value, $max);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
+    private static function identifierOrNull(string $value): ?string
+    {
+        try {
+            return self::externalId($value);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
+    private static function amountOrNull(int|string $value): ?int
+    {
+        try {
+            return self::amount($value, true);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
+    private static function currencyOrNull(string $value): ?string
+    {
+        try {
+            return self::currency($value);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
+    private static function datetimeOrNull(string $value): ?string
+    {
+        $texto = trim($value);
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}:\d{2})?$/', $texto) !== 1) {
+            return null;
+        }
+
+        $instante = strtotime(str_replace('T', ' ', $texto) . ' UTC');
+
+        return $instante === false ? null : gmdate('Y-m-d H:i:s', $instante);
+    }
+
     private static function clean(string $texto): string
     {
         $limpo = preg_replace('/[\x00-\x1F\x7F]/u', ' ', $texto) ?? '';
@@ -306,10 +518,33 @@ final class PaymentMetadata
         return trim($limpo);
     }
 
+    /**
+     * Remove pares credencial/valor escritos à mão no motivo administrativo.
+     */
+    private static function scrub(string $texto): string
+    {
+        $limpo = preg_replace(
+            '/\b(?:cvv|cvc|pan|token|secret|senha|password|credencial|credential|api[_ -]?key)\b\s*[:=]?\s*\S+/iu',
+            '[dado removido]',
+            $texto
+        );
+
+        return $limpo ?? $texto;
+    }
+
     private static function mask(string $texto): string
     {
         $mascarado = preg_replace('/(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/', '[número mascarado]', $texto);
 
         return $mascarado ?? $texto;
+    }
+
+    /**
+     * Sequência que é só dígitos (com separadores opcionais) e tem tamanho de
+     * cartão. Não entra em campo nenhum, nem como código ou identificador.
+     */
+    private static function looksLikePan(string $texto): bool
+    {
+        return preg_match('/^\s*(?:\d[ -]?){12,18}\d\s*$/', $texto) === 1;
     }
 }

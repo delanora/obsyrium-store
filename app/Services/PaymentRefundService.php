@@ -59,6 +59,12 @@ final class PaymentRefundService
 
     public const AMOUNT_DIVERGES = 'O valor do reembolso não corresponde ao registrado.';
 
+    public const INVALID_CONFIRMED_AMOUNT = 'Informe o valor confirmado pelo provedor, em centavos, maior que zero.';
+
+    public const INVALID_CONFIRMED_CURRENCY = 'Informe a moeda confirmada pelo provedor, com três letras.';
+
+    public const INVALID_REGISTER = 'O reembolso registrado não tem valor ou moeda válidos.';
+
     public const INVALID_METADATA = 'Os dados de apoio da operação têm formato inválido.';
 
     public const INVALID_TRANSITION = 'Esta mudança de situação do reembolso não é válida.';
@@ -93,7 +99,7 @@ final class PaymentRefundService
         }
 
         try {
-            $motivo = PaymentMetadata::text($dados['reason'] ?? null, 200);
+            $motivo = PaymentMetadata::adminNote($dados['reason'] ?? null, 200);
         } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_REASON];
         }
@@ -103,7 +109,7 @@ final class PaymentRefundService
         }
 
         try {
-            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+            $autor = PaymentMetadata::adminNote($dados['actor'] ?? null, 80);
         } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_METADATA];
         }
@@ -188,8 +194,8 @@ final class PaymentRefundService
     public function startProcessing(int $refundId, array $dados = []): array
     {
         try {
-            $nota = PaymentMetadata::text($dados['note'] ?? null);
-            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+            $nota = PaymentMetadata::adminNote($dados['note'] ?? null);
+            $autor = PaymentMetadata::adminNote($dados['actor'] ?? null, 80);
         } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_METADATA];
         }
@@ -253,13 +259,16 @@ final class PaymentRefundService
     /**
      * Confirmação do reembolso no provedor.
      *
-     * Os dados são conferidos antes de qualquer sucesso idempotente: moeda da
-     * cobrança, valor registrado, identificador externo único e situação
-     * válida. O total confirmado é lido de forma atual, com a cobrança
-     * travada; duas confirmações parciais simultâneas que somam o valor
-     * aprovado produzem exatamente uma transição para `reembolsado`.
+     * Exige valor e moeda efetivamente confirmados, além do identificador
+     * externo. O valor local nunca substitui o externo: valor ou moeda
+     * diferentes do solicitado viram inconsistência com os dois números e são
+     * recusados, inclusive em replay. O identificador já gravado não é
+     * sobrescrito. O total confirmado é lido com a cobrança travada e o saldo
+     * aprovado é conferido antes da gravação; duas confirmações parciais
+     * simultâneas que somam o valor aprovado produzem exatamente uma transição
+     * para `reembolsado`.
      *
-     * @param array<string, mixed> $dados external_id, actor, note
+     * @param array<string, mixed> $dados external_id, amount_cents, currency, actor, note
      *
      * @return array<string, mixed>
      */
@@ -267,14 +276,39 @@ final class PaymentRefundService
     {
         try {
             $externo = PaymentMetadata::externalId($dados['external_id'] ?? null);
-            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
-            $nota = PaymentMetadata::text($dados['note'] ?? null);
         } catch (InvalidArgumentException) {
-            return ['error' => self::INVALID_METADATA];
+            return ['error' => self::INVALID_EXTERNAL_ID];
         }
 
         if ($externo === null) {
             return ['error' => self::INVALID_EXTERNAL_ID];
+        }
+
+        try {
+            $confirmadoValor = PaymentMetadata::amount($dados['amount_cents'] ?? null);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_CONFIRMED_AMOUNT];
+        }
+
+        if ($confirmadoValor === null) {
+            return ['error' => self::INVALID_CONFIRMED_AMOUNT];
+        }
+
+        try {
+            $confirmadaMoeda = PaymentMetadata::currency($dados['currency'] ?? null);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_CONFIRMED_CURRENCY];
+        }
+
+        if ($confirmadaMoeda === null) {
+            return ['error' => self::INVALID_CONFIRMED_CURRENCY];
+        }
+
+        try {
+            $autor = PaymentMetadata::adminNote($dados['actor'] ?? null, 80);
+            $nota = PaymentMetadata::adminNote($dados['note'] ?? null);
+        } catch (InvalidArgumentException) {
+            return ['error' => self::INVALID_METADATA];
         }
 
         $reembolsoLido = $this->refunds->find($refundId);
@@ -292,6 +326,8 @@ final class PaymentRefundService
         return $this->locked(function () use (
             $refundId,
             $externo,
+            $confirmadoValor,
+            $confirmadaMoeda,
             $autor,
             $nota,
             $reembolsoLido,
@@ -315,20 +351,32 @@ final class PaymentRefundService
 
             $valor = (int) $reembolso['amount_cents'];
             $moeda = (string) $reembolso['currency'];
+            $aprovado = (int) $cobranca['amount_cents'];
 
-            if ($valor <= 0 || $valor > (int) $cobranca['amount_cents']) {
-                $this->inconsistency($cobranca, $reembolso, 'reembolso_valor_invalido', [
+            if ($valor <= 0 || $valor > $aprovado || $moeda !== (string) $cobranca['currency']) {
+                $this->inconsistency($cobranca, 'reembolso_registro_invalido', $externo, [
                     'refund_cents' => $valor,
-                    'approved_cents' => (int) $cobranca['amount_cents'],
+                    'approved_cents' => $aprovado,
+                    'refund_currency' => $moeda,
+                    'approved_currency' => (string) $cobranca['currency'],
+                ]);
+
+                return ['error' => self::INVALID_REGISTER];
+            }
+
+            if ($confirmadoValor !== $valor) {
+                $this->inconsistency($cobranca, 'reembolso_valor_divergente', $externo, [
+                    'expected_cents' => $valor,
+                    'received_cents' => $confirmadoValor,
                 ]);
 
                 return ['error' => self::AMOUNT_DIVERGES];
             }
 
-            if ($moeda !== (string) $cobranca['currency']) {
-                $this->inconsistency($cobranca, $reembolso, 'reembolso_moeda_divergente', [
-                    'expected_currency' => (string) $cobranca['currency'],
-                    'received_currency' => $moeda,
+            if ($confirmadaMoeda !== $moeda) {
+                $this->inconsistency($cobranca, 'reembolso_moeda_divergente', $externo, [
+                    'expected_currency' => $moeda,
+                    'received_currency' => $confirmadaMoeda,
                 ]);
 
                 return ['error' => self::CURRENCY_DIVERGES];
@@ -337,7 +385,7 @@ final class PaymentRefundService
             $outro = $this->refunds->findByExternalId((string) $reembolso['provider'], $externo, true);
 
             if ($outro !== null && (int) $outro['id'] !== $refundId) {
-                $this->inconsistency($cobranca, $reembolso, 'reembolso_externo_duplicado', [
+                $this->inconsistency($cobranca, 'reembolso_externo_duplicado', $externo, [
                     'other_refund_id' => (int) $outro['id'],
                 ]);
 
@@ -351,7 +399,7 @@ final class PaymentRefundService
                     return ['refund' => $reembolso, 'charge' => $cobranca, 'replayed' => true];
                 }
 
-                $this->inconsistency($cobranca, $reembolso, 'reembolso_identificador_divergente', [
+                $this->inconsistency($cobranca, 'reembolso_identificador_divergente', $externo, [
                     'expected_external_id' => $vinculado,
                     'received_external_id' => $externo,
                 ]);
@@ -360,7 +408,7 @@ final class PaymentRefundService
             }
 
             if ($vinculado !== null && $vinculado !== $externo) {
-                $this->inconsistency($cobranca, $reembolso, 'reembolso_identificador_divergente', [
+                $this->inconsistency($cobranca, 'reembolso_identificador_divergente', $externo, [
                     'expected_external_id' => $vinculado,
                     'received_external_id' => $externo,
                 ]);
@@ -370,6 +418,18 @@ final class PaymentRefundService
 
             if (!PaymentState::refundCan((string) $reembolso['status'], 'confirmado')) {
                 return ['error' => self::INVALID_TRANSITION];
+            }
+
+            $jaConfirmado = $this->refunds->confirmedTotal((int) $cobranca['id'], true);
+
+            if ($jaConfirmado + $valor > $aprovado) {
+                $this->inconsistency($cobranca, 'reembolso_acima_do_saldo', $externo, [
+                    'confirmed_cents' => $jaConfirmado,
+                    'refund_cents' => $valor,
+                    'approved_cents' => $aprovado,
+                ]);
+
+                return ['error' => self::EXCEEDS_APPROVED];
             }
 
             $de = (string) $reembolso['status'];
@@ -387,8 +447,8 @@ final class PaymentRefundService
                 'type' => 'reembolso.confirmado',
                 'from_status' => $de,
                 'to_status' => 'confirmado',
-                'amount_cents' => $valor,
-                'currency' => (string) $cobranca['currency'],
+                'amount_cents' => $confirmadoValor,
+                'currency' => $confirmadaMoeda,
                 'origin' => 'loja',
                 'external_id' => $externo,
                 'note' => $nota,
@@ -429,7 +489,7 @@ final class PaymentRefundService
     public function refuse(int $refundId, array $dados = []): array
     {
         try {
-            $motivo = PaymentMetadata::text($dados['note'] ?? $dados['reason'] ?? null);
+            $motivo = PaymentMetadata::adminNote($dados['note'] ?? $dados['reason'] ?? null);
         } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_METADATA];
         }
@@ -494,20 +554,26 @@ final class PaymentRefundService
     }
 
     /**
+     * A ocorrência usa o identificador externo recebido, não o gravado: é o
+     * que deduplica o mesmo evento repetido e deixa rastro do que chegou.
+     *
      * @param array<string, mixed> $cobranca
-     * @param array<string, mixed> $reembolso
      * @param array<string, mixed> $detalhes
      */
-    private function inconsistency(array $cobranca, array $reembolso, string $kind, array $detalhes): void
+    private function inconsistency(array $cobranca, string $kind, string $externo, array $detalhes): void
     {
+        $valor = is_int($detalhes['received_cents'] ?? null)
+            ? $detalhes['received_cents']
+            : (is_int($detalhes['refund_cents'] ?? null) ? $detalhes['refund_cents'] : null);
+
         $this->payments->insertInconsistency([
             'provider' => (string) $cobranca['provider'],
             'kind' => $kind,
             'order_id' => (int) $cobranca['order_id'],
             'payment_id' => (int) $cobranca['id'],
-            'external_id' => $reembolso['external_id'] ?? null,
-            'amount_cents' => (int) $reembolso['amount_cents'],
-            'currency' => (string) $reembolso['currency'],
+            'external_id' => $externo,
+            'amount_cents' => $valor,
+            'currency' => (string) $cobranca['currency'],
             'details' => $detalhes,
         ]);
     }

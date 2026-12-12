@@ -84,6 +84,8 @@ final class PaymentReviewTest extends TestCase
 
         $confirmado = $this->reembolsos->confirm((int) $reembolso['refund']['id'], [
             'external_id' => 'MP-INTEGRAL-1',
+            'amount_cents' => 19800,
+            'currency' => 'BRL',
         ]);
 
         $this->assertSame('reembolsado', $confirmado['charge']['status']);
@@ -276,7 +278,7 @@ final class PaymentReviewTest extends TestCase
         );
     }
 
-    public function testMetadadosSensiveisSaoSanitizados(): void
+    public function testMetadadosSensiveisSaoSanitizadosPorCampo(): void
     {
         [, $numero] = $this->pedido();
         $cobranca = $this->abrir($numero)['charge'];
@@ -287,11 +289,19 @@ final class PaymentReviewTest extends TestCase
         $segunda = $this->cobrancas->beginAttempt((int) $cobranca['id'], $this->chave('sanitizada'), [
             'result' => [
                 'status' => 'rejected',
+                'status_detail' => 'cc_rejected_insufficient_amount',
+                'message' => 'Cartão 4111 1111 1111 1111 recusado',
+                'last4' => '4111111111111111',
+                'authorization_code' => '4111111111111111',
+                'amount_cents' => '4111111111111111',
                 'cvv' => '123',
                 'token' => 'tok_abc',
                 'pan' => '4111111111111111',
                 'raw_payload' => ['card' => '4111111111111111'],
-                'reason' => 'Cartão 4111 1111 1111 1111 recusado',
+                'installments' => '12',
+                'currency' => 'BRL',
+                'brand' => 'visa',
+                'paid_at' => '2026-12-11T10:00:00',
             ],
         ]);
 
@@ -301,18 +311,26 @@ final class PaymentReviewTest extends TestCase
         $resultado = json_decode((string) $linha['result'], true);
 
         $this->assertSame('rejected', $resultado['status']);
-        $this->assertStringContainsString('[número mascarado]', $resultado['reason']);
-        $this->assertArrayNotHasKey('cvv', $resultado);
-        $this->assertArrayNotHasKey('token', $resultado);
-        $this->assertArrayNotHasKey('pan', $resultado);
-        $this->assertArrayNotHasKey('raw_payload', $resultado);
+        $this->assertSame('cc_rejected_insufficient_amount', $resultado['status_detail']);
+        $this->assertSame(12, $resultado['installments']);
+        $this->assertSame('BRL', $resultado['currency']);
+        $this->assertSame('visa', $resultado['brand']);
+        $this->assertSame('2026-12-11 10:00:00', $resultado['paid_at']);
+
+        foreach (['message', 'last4', 'authorization_code', 'amount_cents', 'cvv', 'token', 'pan', 'raw_payload'] as $campo) {
+            $this->assertArrayNotHasKey($campo, $resultado, 'Campo não pode ser gravado: ' . $campo);
+        }
+
+        $this->assertStringNotContainsString('4111', (string) $linha['result']);
 
         $this->cobrancas->declineAttempt((int) $segunda['attempt']['id'], [
-            'error_message' => 'Falha no cartão 4111 1111 1111 1111',
+            'error_code' => 'declined',
+            'note' => 'Falha no cartão 4111 1111 1111 1111',
         ]);
 
-        $recusada = $this->pdo->query('SELECT error_message FROM payment_attempts WHERE id = ' . (int) $segunda['attempt']['id'])->fetch();
-        $this->assertSame('Falha no cartão [número mascarado]', $recusada['error_message']);
+        $recusada = $this->pdo->query('SELECT error_code, error_message FROM payment_attempts WHERE id = ' . (int) $segunda['attempt']['id'])->fetch();
+        $this->assertSame('declined', $recusada['error_code']);
+        $this->assertSame('Pagamento recusado pelo provedor.', $recusada['error_message']);
 
         $nota = $this->pdo->query("SELECT note FROM payment_transactions WHERE type = 'tentativa.recusada' ORDER BY id DESC LIMIT 1")->fetchColumn();
         $this->assertSame('Falha no cartão [número mascarado]', $nota);
@@ -425,15 +443,15 @@ final class PaymentReviewTest extends TestCase
             'idempotency_key' => $this->chave('repetido'),
         ]);
 
-        $primeira = $this->reembolsos->confirm((int) $reembolso['refund']['id'], ['external_id' => 'MP-REPETIDO-1']);
-        $segunda = $this->reembolsos->confirm((int) $reembolso['refund']['id'], ['external_id' => 'MP-REPETIDO-1']);
+        $primeira = $this->confirmar((int) $reembolso['refund']['id'], 5000, 'BRL', 'MP-REPETIDO-1');
+        $segunda = $this->confirmar((int) $reembolso['refund']['id'], 5000, 'BRL', 'MP-REPETIDO-1');
 
         $this->assertFalse($primeira['replayed']);
         $this->assertTrue($segunda['replayed']);
         $this->assertSame('aprovado', $segunda['charge']['status']);
         $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE type = 'reembolso.confirmado'")->fetchColumn());
 
-        $outro = $this->reembolsos->confirm((int) $reembolso['refund']['id'], ['external_id' => 'MP-REPETIDO-2']);
+        $outro = $this->confirmar((int) $reembolso['refund']['id'], 5000, 'BRL', 'MP-REPETIDO-2');
 
         $this->assertSame(PaymentRefundService::EXTERNAL_ID_CONFLICT, $outro['error']);
         $this->assertSame(
@@ -454,9 +472,7 @@ final class PaymentReviewTest extends TestCase
             'idempotency_key' => $this->chave('moeda-reembolso'),
         ]);
 
-        $this->pdo->exec("UPDATE payment_refunds SET currency = 'USD' WHERE id = " . (int) $reembolso['refund']['id']);
-
-        $resultado = $this->reembolsos->confirm((int) $reembolso['refund']['id'], ['external_id' => 'MP-MOEDA-REFUND']);
+        $resultado = $this->confirmar((int) $reembolso['refund']['id'], 1000, 'USD', 'MP-MOEDA-REFUND');
 
         $this->assertSame(PaymentRefundService::CURRENCY_DIVERGES, $resultado['error']);
         $this->assertSame('pendente', $this->reembolsos->forCharge((int) $cobranca['id'])[0]['status']);
@@ -465,6 +481,229 @@ final class PaymentReviewTest extends TestCase
             'reembolso_moeda_divergente',
             (string) $this->pdo->query("SELECT kind FROM payment_inconsistencies WHERE kind = 'reembolso_moeda_divergente'")->fetchColumn()
         );
+    }
+
+    public function testConfirmacaoDeReembolsoExigeValorEMoedaDoProvedor(): void
+    {
+        [, $numero] = $this->pedido();
+        $cobranca = $this->abrir($numero)['charge'];
+        $this->aprovar((int) $cobranca['id']);
+
+        $reembolso = $this->reembolsos->request((int) $cobranca['id'], [
+            'amount_cents' => 5000,
+            'reason' => 'Confirmação sem valor',
+            'idempotency_key' => $this->chave('sem-valor'),
+        ]);
+        $id = (int) $reembolso['refund']['id'];
+
+        $semValor = $this->reembolsos->confirm($id, ['external_id' => 'MP-SEM-VALOR']);
+        $this->assertSame(PaymentRefundService::INVALID_CONFIRMED_AMOUNT, $semValor['error']);
+
+        $semMoeda = $this->reembolsos->confirm($id, [
+            'external_id' => 'MP-SEM-MOEDA',
+            'amount_cents' => 5000,
+        ]);
+        $this->assertSame(PaymentRefundService::INVALID_CONFIRMED_CURRENCY, $semMoeda['error']);
+
+        $tipoErrado = $this->reembolsos->confirm($id, [
+            'external_id' => 'MP-TIPO-ERRADO',
+            'amount_cents' => ['5000'],
+            'currency' => 'BRL',
+        ]);
+        $this->assertSame(PaymentRefundService::INVALID_CONFIRMED_AMOUNT, $tipoErrado['error']);
+
+        $divergente = $this->confirmar($id, 4000, 'BRL', 'MP-VALOR-DIVERGENTE');
+        $this->assertSame(PaymentRefundService::AMOUNT_DIVERGES, $divergente['error']);
+
+        $this->assertSame('pendente', $this->reembolsos->forCharge((int) $cobranca['id'])[0]['status']);
+        $this->assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE type = 'reembolso.confirmado'")->fetchColumn());
+
+        $linha = $this->pdo->query("SELECT external_id, amount_cents, currency, details FROM payment_inconsistencies WHERE kind = 'reembolso_valor_divergente'")->fetch();
+        $this->assertSame('MP-VALOR-DIVERGENTE', $linha['external_id']);
+        $this->assertSame(5000, (int) json_decode((string) $linha['details'], true)['expected_cents']);
+        $this->assertSame(4000, (int) json_decode((string) $linha['details'], true)['received_cents']);
+    }
+
+    public function testReplayDivergenteDeConfirmacaoDeduplicaInconsistencia(): void
+    {
+        [, $numero] = $this->pedido();
+        $cobranca = $this->abrir($numero)['charge'];
+        $this->aprovar((int) $cobranca['id']);
+
+        $reembolso = $this->reembolsos->request((int) $cobranca['id'], [
+            'amount_cents' => 5000,
+            'reason' => 'Replay divergente',
+            'idempotency_key' => $this->chave('replay-divergente'),
+        ]);
+        $id = (int) $reembolso['refund']['id'];
+
+        $this->assertSame('confirmado', $this->confirmar($id, 5000, 'BRL', 'MP-REPLAY-REFUND')['refund']['status']);
+
+        $divergente = $this->confirmar($id, 4000, 'BRL', 'MP-REPLAY-REFUND');
+        $repetido = $this->confirmar($id, 4000, 'BRL', 'MP-REPLAY-REFUND');
+
+        $this->assertSame(PaymentRefundService::AMOUNT_DIVERGES, $divergente['error']);
+        $this->assertSame(PaymentRefundService::AMOUNT_DIVERGES, $repetido['error']);
+        $this->assertSame('confirmado', $this->reembolsos->forCharge((int) $cobranca['id'])[0]['status']);
+        $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM payment_inconsistencies WHERE kind = 'reembolso_valor_divergente'")->fetchColumn());
+    }
+
+    public function testProcessamentoRecusaCobrancaVencidaPedidoCanceladoESemTentativa(): void
+    {
+        $this->definirConfiguracao('payment_pix_discount_percent', '0');
+        [, $numeroVencido] = $this->pedido();
+        $vencida = $this->abrir($numeroVencido, 'pix')['charge'];
+
+        $this->pdo->prepare('UPDATE payments SET expires_at = :vencido WHERE id = :id')->execute([
+            ':vencido' => gmdate('Y-m-d H:i:s', time() - 60),
+            ':id' => (int) $vencida['id'],
+        ]);
+
+        $this->assertSame(
+            PaymentService::CHARGE_EXPIRED,
+            $this->cobrancas->startProcessing((int) $vencida['id'])['error']
+        );
+        $this->assertSame('pendente', $this->cobrancas->charge((int) $vencida['id'])['status']);
+
+        [, $numeroCancelado] = $this->pedido();
+        $cancelada = $this->abrir($numeroCancelado)['charge'];
+
+        $this->assertNull((new OrderService($this->pdo))->changeStatus($numeroCancelado, 'cancelado', 'Cancelado no teste'));
+        $this->assertSame(
+            PaymentService::ORDER_NOT_PAYABLE,
+            $this->cobrancas->startProcessing((int) $cancelada['id'])['error']
+        );
+
+        [$orderId] = $this->pedido();
+        $this->pdo->prepare(
+            "INSERT INTO payments (order_id, provider, method, status, amount_cents, currency, installments)
+             VALUES (:pedido, 'mercadopago', 'card', 'pendente', 19800, 'BRL', 1)"
+        )->execute([':pedido' => $orderId]);
+        $semTentativa = (int) $this->pdo->lastInsertId();
+
+        $this->assertSame(
+            PaymentService::ATTEMPT_NOT_FOUND,
+            $this->cobrancas->startProcessing($semTentativa)['error']
+        );
+        $this->assertSame(
+            0,
+            (int) $this->pdo->query(
+                "SELECT COUNT(*) FROM payment_transactions
+                  WHERE type IN ('cobranca.processando', 'tentativa.processando')"
+            )->fetchColumn()
+        );
+    }
+
+    public function testProcessamentoAposTentativaRecusada(): void
+    {
+        [, $numero] = $this->pedido();
+        $cobranca = $this->abrir($numero)['charge'];
+        $id = (int) $cobranca['id'];
+        $primeira = (int) $this->pdo->query('SELECT id FROM payment_attempts LIMIT 1')->fetchColumn();
+
+        $this->cobrancas->declineAttempt($primeira, ['error_code' => 'declined']);
+
+        $nova = $this->cobrancas->beginAttempt($id, $this->chave('depois-recusa'));
+        $this->assertArrayNotHasKey('error', $nova);
+
+        $processando = $this->cobrancas->startProcessing($id);
+
+        $this->assertSame('processando', $processando['charge']['status']);
+        $this->assertSame((int) $nova['attempt']['id'], (int) $processando['attempt']['id']);
+        $this->assertSame('processando', $processando['attempt']['status']);
+        $this->assertSame(
+            1,
+            (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE type = 'cobranca.processando'")->fetchColumn()
+        );
+        $this->assertSame(
+            PaymentService::ATTEMPT_OPEN,
+            $this->cobrancas->beginAttempt($id, $this->chave('durante'))['error']
+        );
+    }
+
+    public function testTentativaPendenteNovaEPromovidaEmCobrancaProcessando(): void
+    {
+        [, $numero] = $this->pedido();
+        $cobranca = $this->abrir($numero)['charge'];
+        $id = (int) $cobranca['id'];
+
+        $this->assertSame('processando', $this->cobrancas->startProcessing($id)['charge']['status']);
+
+        $this->pdo->prepare(
+            "INSERT INTO payment_attempts
+                (payment_id, provider, method, status, amount_cents, installments, idempotency_key)
+             VALUES (:cobranca, 'mercadopago', 'card', 'pendente', 19800, 1, :chave)"
+        )->execute([':cobranca' => $id, ':chave' => $this->chave('nova-pendente')]);
+
+        $novaId = (int) $this->pdo->lastInsertId();
+        $promovida = $this->cobrancas->startProcessing($id);
+
+        $this->assertFalse($promovida['replayed']);
+        $this->assertSame($novaId, (int) $promovida['attempt']['id']);
+        $this->assertSame('processando', $promovida['attempt']['status']);
+        $this->assertSame(
+            1,
+            (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE type = 'tentativa.processando'")->fetchColumn()
+        );
+
+        $repetida = $this->cobrancas->startProcessing($id);
+
+        $this->assertTrue($repetida['replayed']);
+        $this->assertSame(
+            1,
+            (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE type = 'tentativa.processando'")->fetchColumn()
+        );
+    }
+
+    public function testReplayDeAprovacaoAposReembolsoIntegralNaoGeraInconsistencia(): void
+    {
+        [, $numero] = $this->pedido();
+        $cobranca = $this->abrir($numero)['charge'];
+        $id = (int) $cobranca['id'];
+
+        $this->aprovar($id, 'MP-REPLAY-REFUND');
+
+        $reembolso = $this->reembolsos->request($id, [
+            'amount_cents' => 19800,
+            'reason' => 'Devolução integral',
+            'idempotency_key' => $this->chave('replay-apos-reembolso'),
+        ]);
+
+        $this->assertSame(
+            'reembolsado',
+            $this->confirmar((int) $reembolso['refund']['id'], 19800, 'BRL', 'MP-REFUND-TOTAL')['charge']['status']
+        );
+
+        $replay = $this->aprovar($id, 'MP-REPLAY-REFUND');
+
+        $this->assertTrue($replay['replayed']);
+        $this->assertSame('reembolsado', $replay['charge']['status']);
+        $this->assertSame(
+            1,
+            (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE type = 'cobranca.aprovada'")->fetchColumn()
+        );
+        $this->assertSame(0, $this->contar('payment_inconsistencies'));
+
+        $divergente = $this->cobrancas->approve($id, [
+            'external_id' => 'MP-REPLAY-REFUND',
+            'amount_cents' => 19700,
+            'currency' => 'BRL',
+        ]);
+
+        $this->assertSame(PaymentService::AMOUNT_DIVERGES, $divergente['error']);
+        $this->assertSame(1, $this->contar('payment_inconsistencies'));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function confirmar(int $refundId, int $amountCents, string $currency, string $externo): array
+    {
+        return $this->reembolsos->confirm($refundId, [
+            'external_id' => $externo,
+            'amount_cents' => $amountCents,
+            'currency' => $currency,
+        ]);
     }
 
     /**

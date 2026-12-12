@@ -355,9 +355,13 @@ final class PaymentService
     /**
      * Início explícito do processamento de uma cobrança aberta.
      *
-     * A transição é atômica com a tentativa aberta e com o histórico. Repetir
-     * quando a cobrança já está processando devolve o mesmo estado sem gravar
-     * outro evento.
+     * A transição é atômica com a tentativa aberta e com o histórico. Antes de
+     * gravar, a situação do pedido, o vencimento, as outras cobranças e a
+     * existência de tentativa válida são relidos sob bloqueio. Cobrança que já
+     * está processando devolve replay quando a tentativa aberta também está em
+     * processamento; uma tentativa pendente mais nova é promovida, com evento
+     * próprio — não é replay da anterior. Cobrança incerta não é resolvida
+     * aqui. Sem tentativa válida, nada começa.
      *
      * @param array<string, mixed> $dados note, actor, origin
      *
@@ -366,8 +370,8 @@ final class PaymentService
     public function startProcessing(int $chargeId, array $dados = []): array
     {
         try {
-            $nota = PaymentMetadata::text($dados['note'] ?? null);
-            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+            $nota = PaymentMetadata::adminNote($dados['note'] ?? null);
+            $autor = PaymentMetadata::adminNote($dados['actor'] ?? null, 80);
         } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_METADATA];
         }
@@ -379,7 +383,7 @@ final class PaymentService
         }
 
         return $this->locked(function () use ($chargeId, $dados, $nota, $autor, $cobrancaLida): array {
-            $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
+            $pedido = $this->payments->findOrderById((int) $cobrancaLida['order_id'], true);
             $cobranca = $this->payments->findCharge($chargeId, true);
 
             if ($cobranca === null) {
@@ -387,12 +391,58 @@ final class PaymentService
             }
 
             $de = (string) $cobranca['status'];
+            $tentativa = $this->payments->openAttemptForCharge($chargeId, true);
 
             if ($de === 'processando') {
+                if ($tentativa === null) {
+                    return ['error' => self::ATTEMPT_NOT_FOUND];
+                }
+
+                $situacao = (string) $tentativa['status'];
+
+                if ($situacao === 'processando') {
+                    return [
+                        'charge' => $cobranca,
+                        'attempt' => $tentativa,
+                        'replayed' => true,
+                    ];
+                }
+
+                if ($situacao === 'incerta') {
+                    return ['error' => self::UNCERTAIN];
+                }
+
+                if ($situacao !== 'pendente' || !PaymentState::attemptCan($situacao, 'processando')) {
+                    return ['error' => self::INVALID_TRANSITION];
+                }
+
+                if ($pedido === null || (string) $pedido['status'] !== self::PAYABLE) {
+                    return ['error' => self::ORDER_NOT_PAYABLE];
+                }
+
+                if ($this->expired($cobranca)) {
+                    return ['error' => self::CHARGE_EXPIRED];
+                }
+
+                $this->payments->updateAttempt((int) $tentativa['id'], ['status' => 'processando']);
+
+                $this->payments->insertTransaction([
+                    'payment_id' => $chargeId,
+                    'attempt_id' => (int) $tentativa['id'],
+                    'type' => 'tentativa.processando',
+                    'from_status' => $situacao,
+                    'to_status' => 'processando',
+                    'amount_cents' => (int) $cobranca['amount_cents'],
+                    'currency' => (string) $cobranca['currency'],
+                    'origin' => $this->origin($dados, 'sistema'),
+                    'actor' => $autor,
+                    'note' => $nota,
+                ]);
+
                 return [
                     'charge' => $cobranca,
-                    'attempt' => $this->payments->openAttemptForCharge($chargeId),
-                    'replayed' => true,
+                    'attempt' => $this->payments->findAttempt((int) $tentativa['id']),
+                    'replayed' => false,
                 ];
             }
 
@@ -400,17 +450,40 @@ final class PaymentService
                 return ['error' => self::INVALID_TRANSITION];
             }
 
-            $this->payments->updateCharge($chargeId, ['status' => 'processando']);
-
-            $tentativa = $this->payments->openAttemptForCharge($chargeId, true);
-
-            if ($tentativa !== null && PaymentState::attemptCan((string) $tentativa['status'], 'processando')) {
-                $this->payments->updateAttempt((int) $tentativa['id'], ['status' => 'processando']);
+            if ($pedido === null || (string) $pedido['status'] !== self::PAYABLE) {
+                return ['error' => self::ORDER_NOT_PAYABLE];
             }
+
+            if ($this->expired($cobranca)) {
+                return ['error' => self::CHARGE_EXPIRED];
+            }
+
+            if ($this->payments->approvedChargeForOrder((int) $cobranca['order_id'], true) !== null) {
+                return ['error' => self::APPROVED_EXISTS];
+            }
+
+            if ($this->payments->uncertainChargeForOrder((int) $cobranca['order_id'], true) !== null) {
+                return ['error' => self::UNCERTAIN];
+            }
+
+            if ($tentativa === null) {
+                return ['error' => self::ATTEMPT_NOT_FOUND];
+            }
+
+            if ((string) $tentativa['status'] === 'incerta') {
+                return ['error' => self::UNCERTAIN];
+            }
+
+            if (!PaymentState::attemptCan((string) $tentativa['status'], 'processando')) {
+                return ['error' => self::INVALID_TRANSITION];
+            }
+
+            $this->payments->updateCharge($chargeId, ['status' => 'processando']);
+            $this->payments->updateAttempt((int) $tentativa['id'], ['status' => 'processando']);
 
             $this->payments->insertTransaction([
                 'payment_id' => $chargeId,
-                'attempt_id' => $tentativa === null ? null : (int) $tentativa['id'],
+                'attempt_id' => (int) $tentativa['id'],
                 'type' => 'cobranca.processando',
                 'from_status' => $de,
                 'to_status' => 'processando',
@@ -423,7 +496,7 @@ final class PaymentService
 
             return [
                 'charge' => $this->payments->findCharge($chargeId),
-                'attempt' => $tentativa === null ? null : $this->payments->findAttempt((int) $tentativa['id']),
+                'attempt' => $this->payments->findAttempt((int) $tentativa['id']),
                 'replayed' => false,
             ];
         });
@@ -441,8 +514,8 @@ final class PaymentService
     public function declineAttempt(int $attemptId, array $dados = []): array
     {
         try {
-            $motivo = PaymentMetadata::text($dados['note'] ?? $dados['error_message'] ?? null);
-            $codigo = PaymentMetadata::text($dados['error_code'] ?? null, 60);
+            $motivo = PaymentMetadata::adminNote($dados['note'] ?? null);
+            $codigo = PaymentMetadata::code($dados['error_code'] ?? null);
         } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_METADATA];
         }
@@ -500,7 +573,7 @@ final class PaymentService
             $this->payments->updateAttempt($attemptId, [
                 'status' => 'recusada',
                 'error_code' => $codigo,
-                'error_message' => $motivo,
+                'error_message' => PaymentMetadata::messageFromCode($codigo),
             ]);
 
             if ($cobrancaPara !== $cobrancaDe) {
@@ -538,8 +611,8 @@ final class PaymentService
     public function markUncertain(int $attemptId, array $dados = []): array
     {
         try {
-            $motivo = PaymentMetadata::text($dados['note'] ?? $dados['error_message'] ?? null);
-            $codigo = PaymentMetadata::text($dados['error_code'] ?? null, 60);
+            $motivo = PaymentMetadata::adminNote($dados['note'] ?? null);
+            $codigo = PaymentMetadata::code($dados['error_code'] ?? null);
         } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_METADATA];
         }
@@ -586,7 +659,7 @@ final class PaymentService
             $this->payments->updateAttempt($attemptId, [
                 'status' => 'incerta',
                 'error_code' => $codigo,
-                'error_message' => $motivo,
+                'error_message' => PaymentMetadata::messageFromCode($codigo),
             ]);
             $this->payments->updateCharge((int) $cobranca['id'], ['status' => 'incerto']);
 
@@ -659,8 +732,8 @@ final class PaymentService
         }
 
         try {
-            $nota = PaymentMetadata::text($dados['note'] ?? null);
-            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+            $nota = PaymentMetadata::adminNote($dados['note'] ?? null);
+            $autor = PaymentMetadata::adminNote($dados['actor'] ?? null, 80);
         } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_METADATA];
         }
@@ -726,7 +799,7 @@ final class PaymentService
 
             $de = (string) $cobranca['status'];
 
-            if ($de === 'aprovado' && $vinculado === $externo) {
+            if ($vinculado === $externo && in_array($de, ['aprovado', 'reembolsado'], true)) {
                 return ['charge' => $cobranca, 'replayed' => true];
             }
 
@@ -1041,9 +1114,9 @@ final class PaymentService
     private function close(int $chargeId, string $to, string $type, array $dados, string $attemptTo): array
     {
         try {
-            $motivo = PaymentMetadata::text($dados['note'] ?? null);
+            $motivo = PaymentMetadata::adminNote($dados['note'] ?? null);
             $externo = PaymentMetadata::externalId($dados['external_id'] ?? null);
-            $autor = PaymentMetadata::text($dados['actor'] ?? null, 80);
+            $autor = PaymentMetadata::adminNote($dados['actor'] ?? null, 80);
         } catch (InvalidArgumentException) {
             return ['error' => self::INVALID_METADATA];
         }

@@ -59,6 +59,7 @@ try {
     $resultado = match ($acao) {
         'open' => (new PaymentService($pdo))->open($dados),
         'approve' => (new PaymentService($pdo))->approve((int) ($dados['charge_id'] ?? 0), $dados),
+        'start' => (new PaymentService($pdo))->startProcessing((int) ($dados['charge_id'] ?? 0), $dados),
         'confirm' => (new PaymentRefundService($pdo))->confirm((int) ($dados['refund_id'] ?? 0), $dados),
         default => ['error' => 'Ação desconhecida.'],
     };

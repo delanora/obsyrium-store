@@ -356,12 +356,20 @@ final class PaymentDomainTest extends TestCase
         $this->assertSame(PaymentRefundService::EXCEEDS_APPROVED, $excedente['error']);
         $this->assertSame(2, $this->contar('payment_refunds'));
 
-        $confirmado = $this->reembolsos->confirm((int) $primeiro['refund']['id'], ['external_id' => 'MP-REFUND-1']);
+        $confirmado = $this->reembolsos->confirm((int) $primeiro['refund']['id'], [
+            'external_id' => 'MP-REFUND-1',
+            'amount_cents' => 10000,
+            'currency' => 'BRL',
+        ]);
 
         $this->assertSame('confirmado', $confirmado['refund']['status']);
         $this->assertSame('aprovado', $confirmado['charge']['status']);
 
-        $total = $this->reembolsos->confirm((int) $segundo['refund']['id'], ['external_id' => 'MP-REFUND-2']);
+        $total = $this->reembolsos->confirm((int) $segundo['refund']['id'], [
+            'external_id' => 'MP-REFUND-2',
+            'amount_cents' => 9800,
+            'currency' => 'BRL',
+        ]);
 
         $this->assertSame('confirmado', $total['refund']['status']);
         $this->assertSame('reembolsado', $total['charge']['status']);

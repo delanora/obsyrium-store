@@ -160,10 +160,14 @@ final class PaymentRaceTest extends TestCase
             $processos[] = $this->iniciar($pasta, 'confirm', [
                 'refund_id' => (int) $primeiro['refund']['id'],
                 'external_id' => 'MP-PARTE-1',
+                'amount_cents' => 10000,
+                'currency' => 'BRL',
             ], 'a');
             $processos[] = $this->iniciar($pasta, 'confirm', [
                 'refund_id' => (int) $segundo['refund']['id'],
                 'external_id' => 'MP-PARTE-2',
+                'amount_cents' => 9800,
+                'currency' => 'BRL',
             ], 'b');
 
             $this->soltar($processos, $pasta);
@@ -179,6 +183,48 @@ final class PaymentRaceTest extends TestCase
             $this->assertSame($orderId, (int) $final['approved_order_id']);
             $this->assertSame(2, (int) $this->pdo->query("SELECT COUNT(*) FROM payment_refunds WHERE status = 'confirmado'")->fetchColumn());
             $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE type = 'cobranca.reembolsada'")->fetchColumn());
+        } finally {
+            $this->limpar($pasta, $processos);
+        }
+    }
+
+    public function testProcessamentosSimultaneosPromovemUmaVezSo(): void
+    {
+        $this->exigirProcessos();
+
+        $pasta = $this->pasta();
+        $processos = [];
+
+        try {
+            [, $numero] = $this->pedido();
+            $cobranca = (new PaymentService($this->pdo))->open([
+                'order_number' => $numero,
+                'method' => 'card',
+                'installments' => 1,
+                'idempotency_key' => 'corrida-inicio-' . bin2hex(random_bytes(6)),
+            ])['charge'];
+            $chargeId = (int) $cobranca['id'];
+
+            $processos[] = $this->iniciar($pasta, 'start', ['charge_id' => $chargeId], 'a');
+            $processos[] = $this->iniciar($pasta, 'start', ['charge_id' => $chargeId], 'b');
+
+            $this->soltar($processos, $pasta);
+            $resultados = $this->colher($processos);
+
+            $replays = array_filter(
+                $resultados,
+                static fn (array $dados): bool => ($dados['result']['replayed'] ?? null) === true
+            );
+            $novos = array_filter(
+                $resultados,
+                static fn (array $dados): bool => ($dados['result']['replayed'] ?? null) === false
+            );
+
+            $this->assertCount(1, $novos, 'Só uma chamada pode iniciar o processamento.');
+            $this->assertCount(1, $replays, 'A outra chamada precisa ser replay.');
+            $this->assertSame('processando', (new PaymentService($this->pdo))->charge($chargeId)['status']);
+            $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE type = 'cobranca.processando'")->fetchColumn());
+            $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM payment_attempts WHERE status = 'processando'")->fetchColumn());
         } finally {
             $this->limpar($pasta, $processos);
         }
