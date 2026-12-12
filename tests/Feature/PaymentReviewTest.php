@@ -9,6 +9,7 @@ use App\Services\PaymentRefundService;
 use App\Services\PaymentService;
 use App\Services\PaymentSettingsService;
 use App\Support\CommercialTerms;
+use App\Support\PaymentMetadata;
 use PDO;
 use Tests\Support\Fixtures;
 use Tests\Support\TestCase;
@@ -692,6 +693,134 @@ final class PaymentReviewTest extends TestCase
 
         $this->assertSame(PaymentService::AMOUNT_DIVERGES, $divergente['error']);
         $this->assertSame(1, $this->contar('payment_inconsistencies'));
+    }
+
+    public function testProcessamentoValidaAsMesmasInvariantesEmCobrancaProcessando(): void
+    {
+        [$cancelada, $numero] = $this->processandoComTentativaPendente();
+        $this->assertNull((new OrderService($this->pdo))->changeStatus($numero, 'cancelado', 'Cancelado no teste'));
+        $this->assertSame(PaymentService::ORDER_NOT_PAYABLE, $this->cobrancas->startProcessing($cancelada)['error']);
+
+        [$vencida] = $this->processandoComTentativaPendente();
+        $this->pdo->prepare('UPDATE payments SET expires_at = :vencido WHERE id = :id')->execute([
+            ':vencido' => gmdate('Y-m-d H:i:s', time() - 60),
+            ':id' => $vencida,
+        ]);
+        $this->assertSame(PaymentService::CHARGE_EXPIRED, $this->cobrancas->startProcessing($vencida)['error']);
+
+        [$comAprovada, , $pedidoAprovada] = $this->processandoComTentativaPendente();
+        $this->cobrancaConcorrente($pedidoAprovada, 'aprovado');
+        $this->assertSame(PaymentService::APPROVED_EXISTS, $this->cobrancas->startProcessing($comAprovada)['error']);
+
+        [$comIncerta, , $pedidoIncerta] = $this->processandoComTentativaPendente();
+        $this->cobrancaConcorrente($pedidoIncerta, 'incerto');
+        $this->assertSame(PaymentService::UNCERTAIN, $this->cobrancas->startProcessing($comIncerta)['error']);
+
+        [$incerta] = $this->processandoComTentativaPendente();
+        $this->pdo->prepare("UPDATE payment_attempts SET status = 'incerta' WHERE payment_id = :id AND status = 'pendente'")
+            ->execute([':id' => $incerta]);
+        $this->assertSame(PaymentService::UNCERTAIN, $this->cobrancas->startProcessing($incerta)['error']);
+
+        [$semTentativa] = $this->processandoComTentativaPendente();
+        $this->pdo->prepare('UPDATE payment_attempts SET status = \'expirada\' WHERE payment_id = :id')
+            ->execute([':id' => $semTentativa]);
+        $this->assertSame(PaymentService::ATTEMPT_NOT_FOUND, $this->cobrancas->startProcessing($semTentativa)['error']);
+
+        [$encerrada] = $this->processandoComTentativaPendente();
+        $this->pdo->prepare("UPDATE payments SET status = 'aprovado' WHERE id = :id")->execute([':id' => $encerrada]);
+        $this->assertSame(PaymentService::INVALID_TRANSITION, $this->cobrancas->startProcessing($encerrada)['error']);
+
+        $this->assertSame(
+            0,
+            (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE type = 'tentativa.processando'")->fetchColumn()
+        );
+    }
+
+    public function testCodigoDesconhecidoViraGenericoSemReproduzirConteudo(): void
+    {
+        [, $numero] = $this->pedido();
+        $cobranca = $this->abrir($numero)['charge'];
+        $id = (int) $cobranca['id'];
+        $primeira = (int) $this->pdo->query('SELECT id FROM payment_attempts LIMIT 1')->fetchColumn();
+        $token = 'tk_live_9f8a7b6c5d4e3f2a1b';
+
+        $this->cobrancas->declineAttempt($primeira, ['error_code' => $token, 'note' => 'Recusa registrada']);
+
+        $recusada = $this->pdo->query(
+            'SELECT error_code, error_message FROM payment_attempts WHERE id = ' . $primeira
+        )->fetch();
+
+        $this->assertSame(PaymentMetadata::UNKNOWN_CODE, $recusada['error_code']);
+        $this->assertSame(
+            PaymentMetadata::messageFromCode(PaymentMetadata::UNKNOWN_CODE),
+            $recusada['error_message']
+        );
+        $this->assertStringNotContainsString('tk_live', (string) $recusada['error_message']);
+
+        $segunda = $this->cobrancas->beginAttempt($id, $this->chave('token'), [
+            'result' => [
+                'status' => 'rejected',
+                'status_detail' => $token,
+            ],
+        ]);
+
+        $this->assertArrayNotHasKey('error', $segunda);
+
+        $linha = $this->pdo->query(
+            'SELECT result FROM payment_attempts WHERE id = ' . (int) $segunda['attempt']['id']
+        )->fetch();
+        $resultado = json_decode((string) $linha['result'], true);
+
+        $this->assertSame('rejected', $resultado['status']);
+        $this->assertSame(PaymentMetadata::UNKNOWN_CODE, $resultado['status_detail']);
+        $this->assertStringNotContainsString('tk_live', (string) $linha['result']);
+
+        $this->cobrancas->declineAttempt((int) $segunda['attempt']['id'], [
+            'error_code' => $token,
+            'note' => 'Recusa com token',
+        ]);
+
+        $desconhecido = $this->pdo->query(
+            'SELECT error_code, error_message FROM payment_attempts WHERE id = ' . (int) $segunda['attempt']['id']
+        )->fetch();
+
+        $this->assertSame(PaymentMetadata::UNKNOWN_CODE, $desconhecido['error_code']);
+        $this->assertStringNotContainsString('tk_live', (string) $desconhecido['error_message']);
+        $this->assertSame(
+            0,
+            (int) $this->pdo->query("SELECT COUNT(*) FROM payment_transactions WHERE note LIKE '%tk_live%'")->fetchColumn()
+        );
+    }
+
+    /**
+     * Cobrança em processamento com tentativa pendente mais nova, para que a
+     * validação não caia no replay.
+     *
+     * @return array{0: int, 1: string, 2: int}
+     */
+    private function processandoComTentativaPendente(): array
+    {
+        [$orderId, $numero] = $this->pedido();
+        $cobranca = $this->abrir($numero)['charge'];
+        $id = (int) $cobranca['id'];
+
+        $this->assertSame('processando', $this->cobrancas->startProcessing($id)['charge']['status']);
+
+        $this->pdo->prepare(
+            "INSERT INTO payment_attempts
+                (payment_id, provider, method, status, amount_cents, installments, idempotency_key)
+             VALUES (:cobranca, 'mercadopago', 'card', 'pendente', 19800, 1, :chave)"
+        )->execute([':cobranca' => $id, ':chave' => $this->chave('pendente-nova')]);
+
+        return [$id, $numero, $orderId];
+    }
+
+    private function cobrancaConcorrente(int $orderId, string $status): void
+    {
+        $this->pdo->prepare(
+            "INSERT INTO payments (order_id, provider, method, status, amount_cents, currency, installments)
+             VALUES (:pedido, 'mercadopago', 'card', :status, 19800, 'BRL', 1)"
+        )->execute([':pedido' => $orderId, ':status' => $status]);
     }
 
     /**

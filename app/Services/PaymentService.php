@@ -355,13 +355,16 @@ final class PaymentService
     /**
      * Início explícito do processamento de uma cobrança aberta.
      *
-     * A transição é atômica com a tentativa aberta e com o histórico. Antes de
-     * gravar, a situação do pedido, o vencimento, as outras cobranças e a
-     * existência de tentativa válida são relidos sob bloqueio. Cobrança que já
-     * está processando devolve replay quando a tentativa aberta também está em
-     * processamento; uma tentativa pendente mais nova é promovida, com evento
-     * próprio — não é replay da anterior. Cobrança incerta não é resolvida
-     * aqui. Sem tentativa válida, nada começa.
+     * A transição é atômica com a tentativa aberta e com o histórico. As
+     * invariantes ficam num ponto só (`processingBlocker`) e valem do mesmo
+     * jeito para cobrança pendente e para cobrança que já está processando:
+     * pedido ainda pagável, cobrança não vencida, nenhuma outra cobrança
+     * aprovada, reembolsada ou incerta para o pedido e tentativa aberta válida,
+     * tudo relido sob os bloqueios de sempre (pedido → cobrança → tentativa).
+     * Cobrança já processando com a tentativa aberta em processamento devolve
+     * replay sem gravar nada; tentativa pendente mais nova é promovida, com
+     * evento próprio — não é replay da anterior. Cobrança incerta não é
+     * resolvida aqui. Sem tentativa válida, nada começa.
      *
      * @param array<string, mixed> $dados note, actor, origin
      *
@@ -393,99 +396,39 @@ final class PaymentService
             $de = (string) $cobranca['status'];
             $tentativa = $this->payments->openAttemptForCharge($chargeId, true);
 
-            if ($de === 'processando') {
-                if ($tentativa === null) {
-                    return ['error' => self::ATTEMPT_NOT_FOUND];
-                }
-
-                $situacao = (string) $tentativa['status'];
-
-                if ($situacao === 'processando') {
-                    return [
-                        'charge' => $cobranca,
-                        'attempt' => $tentativa,
-                        'replayed' => true,
-                    ];
-                }
-
-                if ($situacao === 'incerta') {
-                    return ['error' => self::UNCERTAIN];
-                }
-
-                if ($situacao !== 'pendente' || !PaymentState::attemptCan($situacao, 'processando')) {
-                    return ['error' => self::INVALID_TRANSITION];
-                }
-
-                if ($pedido === null || (string) $pedido['status'] !== self::PAYABLE) {
-                    return ['error' => self::ORDER_NOT_PAYABLE];
-                }
-
-                if ($this->expired($cobranca)) {
-                    return ['error' => self::CHARGE_EXPIRED];
-                }
-
-                $this->payments->updateAttempt((int) $tentativa['id'], ['status' => 'processando']);
-
-                $this->payments->insertTransaction([
-                    'payment_id' => $chargeId,
-                    'attempt_id' => (int) $tentativa['id'],
-                    'type' => 'tentativa.processando',
-                    'from_status' => $situacao,
-                    'to_status' => 'processando',
-                    'amount_cents' => (int) $cobranca['amount_cents'],
-                    'currency' => (string) $cobranca['currency'],
-                    'origin' => $this->origin($dados, 'sistema'),
-                    'actor' => $autor,
-                    'note' => $nota,
-                ]);
-
+            if (
+                $de === 'processando'
+                && $tentativa !== null
+                && (string) $tentativa['status'] === 'processando'
+            ) {
                 return [
                     'charge' => $cobranca,
-                    'attempt' => $this->payments->findAttempt((int) $tentativa['id']),
-                    'replayed' => false,
+                    'attempt' => $tentativa,
+                    'replayed' => true,
                 ];
             }
 
-            if (!PaymentState::chargeCan($de, 'processando')) {
-                return ['error' => self::INVALID_TRANSITION];
+            $erro = $this->processingBlocker($de, $pedido, $cobranca, $tentativa);
+
+            if ($erro !== null || $tentativa === null) {
+                return ['error' => $erro ?? self::ATTEMPT_NOT_FOUND];
             }
 
-            if ($pedido === null || (string) $pedido['status'] !== self::PAYABLE) {
-                return ['error' => self::ORDER_NOT_PAYABLE];
+            // Tentativa válida: promove a cobrança ou só a tentativa nova.
+            $promocao = $de === 'processando';
+            $tentativaId = (int) $tentativa['id'];
+
+            if (!$promocao) {
+                $this->payments->updateCharge($chargeId, ['status' => 'processando']);
             }
 
-            if ($this->expired($cobranca)) {
-                return ['error' => self::CHARGE_EXPIRED];
-            }
-
-            if ($this->payments->approvedChargeForOrder((int) $cobranca['order_id'], true) !== null) {
-                return ['error' => self::APPROVED_EXISTS];
-            }
-
-            if ($this->payments->uncertainChargeForOrder((int) $cobranca['order_id'], true) !== null) {
-                return ['error' => self::UNCERTAIN];
-            }
-
-            if ($tentativa === null) {
-                return ['error' => self::ATTEMPT_NOT_FOUND];
-            }
-
-            if ((string) $tentativa['status'] === 'incerta') {
-                return ['error' => self::UNCERTAIN];
-            }
-
-            if (!PaymentState::attemptCan((string) $tentativa['status'], 'processando')) {
-                return ['error' => self::INVALID_TRANSITION];
-            }
-
-            $this->payments->updateCharge($chargeId, ['status' => 'processando']);
-            $this->payments->updateAttempt((int) $tentativa['id'], ['status' => 'processando']);
+            $this->payments->updateAttempt($tentativaId, ['status' => 'processando']);
 
             $this->payments->insertTransaction([
                 'payment_id' => $chargeId,
-                'attempt_id' => (int) $tentativa['id'],
-                'type' => 'cobranca.processando',
-                'from_status' => $de,
+                'attempt_id' => $tentativaId,
+                'type' => $promocao ? 'tentativa.processando' : 'cobranca.processando',
+                'from_status' => $promocao ? (string) $tentativa['status'] : $de,
                 'to_status' => 'processando',
                 'amount_cents' => (int) $cobranca['amount_cents'],
                 'currency' => (string) $cobranca['currency'],
@@ -495,8 +438,8 @@ final class PaymentService
             ]);
 
             return [
-                'charge' => $this->payments->findCharge($chargeId),
-                'attempt' => $this->payments->findAttempt((int) $tentativa['id']),
+                'charge' => $promocao ? $cobranca : $this->payments->findCharge($chargeId),
+                'attempt' => $this->payments->findAttempt($tentativaId),
                 'replayed' => false,
             ];
         });
@@ -1068,6 +1011,56 @@ final class PaymentService
         $limite = strtotime((string) $cobranca['expires_at'] . ' UTC');
 
         return $limite !== false && $limite <= time();
+    }
+
+    /**
+     * Invariantes para iniciar o processamento, num ponto só.
+     *
+     * A cobrança travada pode estar `pendente` (primeiro processamento) ou
+     * `processando` (tentativa nova a promover). Nos dois casos valem as
+     * mesmas regras: pedido pagável, cobrança não vencida, nenhuma outra
+     * cobrança aprovada, reembolsada ou incerta para o pedido e tentativa
+     * aberta que aceite `processando`. Devolve o erro a mostrar ou `null`.
+     *
+     * @param array<string, mixed>|null $pedido
+     * @param array<string, mixed> $cobranca
+     * @param array<string, mixed>|null $tentativa
+     */
+    private function processingBlocker(string $de, ?array $pedido, array $cobranca, ?array $tentativa): ?string
+    {
+        if ($de !== 'pendente' && $de !== 'processando') {
+            return self::INVALID_TRANSITION;
+        }
+
+        if ($pedido === null || (string) $pedido['status'] !== self::PAYABLE) {
+            return self::ORDER_NOT_PAYABLE;
+        }
+
+        if ($this->expired($cobranca)) {
+            return self::CHARGE_EXPIRED;
+        }
+
+        if ($this->payments->approvedChargeForOrder((int) $cobranca['order_id'], true) !== null) {
+            return self::APPROVED_EXISTS;
+        }
+
+        if ($this->payments->uncertainChargeForOrder((int) $cobranca['order_id'], true) !== null) {
+            return self::UNCERTAIN;
+        }
+
+        if ($tentativa === null) {
+            return self::ATTEMPT_NOT_FOUND;
+        }
+
+        if ((string) $tentativa['status'] === 'incerta') {
+            return self::UNCERTAIN;
+        }
+
+        if (!PaymentState::attemptCan((string) $tentativa['status'], 'processando')) {
+            return self::INVALID_TRANSITION;
+        }
+
+        return null;
     }
 
     /**

@@ -15,15 +15,27 @@ use InvalidArgumentException;
  * ou em `status` continua sendo um número de cartão. Por isso o valor é
  * conferido depois do nome, e o que não cabe na regra fica de fora.
  *
+ * Código do provedor só entra se estiver na lista explícita de códigos
+ * conhecidos (`KNOWN_CODES`). O que está fora dela vira o código genérico
+ * `unknown`: o valor recebido não é guardado nem reproduzido em
+ * `error_message`, no `result` ou no histórico. Assim um token ou uma
+ * mensagem colada em `error_code` ou `status_detail` não vira texto gravado.
+ *
  * Mensagens vindas do provedor não entram: `reason`, `message` e `detail` só
- * aceitam código curto. O texto apresentado ao operador é gerado aqui, a
+ * aceitam código conhecido. O texto apresentado ao operador é gerado aqui, a
  * partir do código (`messageFromCode`). Motivo administrativo continua em
  * campo separado (`adminNote`), com controles removidos, credenciais
- * apagadas e PAN mascarado.
+ * apagadas e PAN mascarado — mensagem externa nunca é usada como nota
+ * administrativa.
  *
  * Tipo inesperado (array onde se espera texto, objeto no `result`) vira
  * `InvalidArgumentException`; valor fora da regra é descartado. Nada de PAN,
  * CVV, token, credencial ou payload bruto chega ao banco.
+ *
+ * Identificador externo (`externalId`) também é campo específico: é o
+ * adaptador do provedor, na etapa do gateway, que traduz o payload bruto para
+ * `external_id`, `amount_cents`, `currency` e código conhecido. O payload
+ * bruto nunca é repassado para cá.
  */
 final class PaymentMetadata
 {
@@ -31,6 +43,9 @@ final class PaymentMetadata
     public const MAX_AMOUNT_CENTS = 4_294_967_295;
 
     public const MAX_EXTERNAL_ID = 120;
+
+    /** Código genérico para código fora da lista de códigos conhecidos. */
+    public const UNKNOWN_CODE = 'unknown';
 
     private const TEXT_MAX = 255;
 
@@ -90,6 +105,31 @@ final class PaymentMetadata
         'birth',
     ];
 
+    /**
+     * Códigos que o adaptador pode gravar. Lista fechada: qualquer outro
+     * valor vira `UNKNOWN_CODE`, sem guardar o texto recebido.
+     */
+    private const KNOWN_CODES = [
+        'approved',
+        'accredited',
+        'pending',
+        'processing',
+        'in_process',
+        'antifraud',
+        'declined',
+        'rejected',
+        'insufficient_funds',
+        'invalid_card',
+        'expired_card',
+        'card_declined',
+        'cc_rejected_insufficient_amount',
+        'timeout',
+        'processing_error',
+        'cancelled',
+        'canceled',
+        'unknown',
+    ];
+
     /** Mensagens internas geradas a partir de código conhecido. */
     private const MESSAGES = [
         'approved' => 'Pagamento aprovado.',
@@ -100,6 +140,8 @@ final class PaymentMetadata
         'antifraud' => 'Pagamento em análise antifraude.',
         'declined' => 'Pagamento recusado pelo provedor.',
         'rejected' => 'Pagamento recusado pelo provedor.',
+        'card_declined' => 'Pagamento recusado pelo provedor.',
+        'cc_rejected_insufficient_amount' => 'Saldo insuficiente no meio de pagamento.',
         'insufficient_funds' => 'Saldo insuficiente no meio de pagamento.',
         'invalid_card' => 'Dados do cartão recusados pelo provedor.',
         'expired_card' => 'Cartão vencido.',
@@ -107,6 +149,7 @@ final class PaymentMetadata
         'processing_error' => 'Falha ao processar o pagamento.',
         'cancelled' => 'Pagamento cancelado.',
         'canceled' => 'Pagamento cancelado.',
+        'unknown' => 'O provedor devolveu um código não reconhecido.',
     ];
 
     /**
@@ -145,7 +188,8 @@ final class PaymentMetadata
 
     /**
      * Código curto do provedor: sem espaços, sem texto livre e sem sequência
-     * com formato de cartão.
+     * com formato de cartão. Depois do formato, o valor precisa estar na lista
+     * de códigos conhecidos; o resto vira `UNKNOWN_CODE`.
      *
      * @throws InvalidArgumentException
      */
@@ -173,7 +217,18 @@ final class PaymentMetadata
             throw new InvalidArgumentException('Código inválido.');
         }
 
-        return $texto;
+        return self::normalizeCode($texto);
+    }
+
+    /**
+     * Código conhecido, em minúsculas. Código fora da lista devolve o genérico
+     * — o texto recebido é descartado, não gravado.
+     */
+    public static function normalizeCode(string $value): string
+    {
+        $chave = strtolower(trim($value));
+
+        return in_array($chave, self::KNOWN_CODES, true) ? $chave : self::UNKNOWN_CODE;
     }
 
     /**
@@ -272,7 +327,8 @@ final class PaymentMetadata
 
     /**
      * Resultado da tentativa: cada campo permitido passa pela sua regra.
-     * Valor fora da regra é descartado; tipo inesperado é recusado.
+     * Código fora da lista vira `UNKNOWN_CODE`; valor fora da regra é
+     * descartado; tipo inesperado é recusado.
      *
      * @throws InvalidArgumentException
      *
@@ -373,8 +429,7 @@ final class PaymentMetadata
             return null;
         }
 
-        return self::MESSAGES[$chave]
-            ?? 'Pagamento não aprovado (código ' . mb_substr($chave, 0, 40) . ').';
+        return self::MESSAGES[$chave] ?? self::MESSAGES[self::UNKNOWN_CODE];
     }
 
     /**
