@@ -26,7 +26,9 @@ final class BarrierPdo extends PDO
 
     private bool $arrived = false;
 
-    public static function forTestDatabase(string $barrierDir): self
+    private string $table = 'coupons';
+
+    public static function forTestDatabase(string $barrierDir, string $table = 'coupons'): self
     {
         $pdo = new self(
             sprintf(
@@ -42,6 +44,7 @@ final class BarrierPdo extends PDO
         );
 
         $pdo->barrierDir = rtrim($barrierDir, '/');
+        $pdo->table = $table;
 
         return $pdo;
     }
@@ -53,7 +56,7 @@ final class BarrierPdo extends PDO
         if (!$this->arrived
             && $this->barrierDir !== ''
             && $this->inTransaction()
-            && preg_match('/\bFROM\s+coupons\b/i', $query) === 1
+            && preg_match('/\bFROM\s+' . preg_quote($this->table, '/') . '\b/i', $query) === 1
         ) {
             $this->arrived = true;
             $this->waitForTheOthers();

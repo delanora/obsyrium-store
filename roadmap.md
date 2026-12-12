@@ -42,8 +42,8 @@
 ### Etapa 02 — Estrutura financeira e reserva de estoque
 
 - [x] Definir o provedor de pagamento e as modalidades comerciais aceitas. *(Mercado Pago, BRL e Pix em 30 minutos fixos; Pix, desconto e parcelamento configuráveis em `/admin/pagamentos`, com padrões centralizados; 06/12/2026)*
-- [ ] Consolidar o modelo de cobranças, tentativas, transações e reembolsos.
-- [ ] Definir as transições válidas entre estados de pagamento e pedido.
+- [x] Consolidar o modelo de cobranças, tentativas, transações e reembolsos. *(migrations incrementais `000041`–`000045`, retrato comercial imutável, idempotência, reembolsos e inconsistências; 07/12/2026)*
+- [x] Definir as transições válidas entre estados de pagamento e pedido. *(matriz de cobrança, tentativa e reembolso em `PaymentState`, compatibilidade documentada com os estados de `OrderService`; 07/12/2026)*
 - [ ] Definir os prazos de pagamento e a política de reserva de estoque.
 - [ ] Adequar a baixa atual de estoque ao ciclo de reserva, confirmação e liberação, sem duplicar movimentações.
 - [ ] Adequar o consumo e a devolução de cupons ao ciclo de pagamento e cancelamento.
